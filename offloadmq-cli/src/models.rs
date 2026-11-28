@@ -159,6 +159,8 @@ pub struct TaskData {
     pub urgent: bool,
     #[serde(default)]
     pub restartable: bool,
+    #[serde(default)]
+    pub priority: Option<u8>,
 }
 
 /// A row from `GET /management/tasks/list`. One struct covers both
@@ -526,5 +528,21 @@ mod tests {
             buckets.buckets_by_key["client-key"].buckets[0].tasks,
             ["task-1"]
         );
+    }
+
+    #[test]
+    fn parses_task_summary_priority() {
+        let summary: TaskSummary = serde_json::from_value(serde_json::json!({
+            "id": { "cap": "llm.test", "id": "task-1" },
+            "createdAt": "2026-10-01T12:00:00Z",
+            "data": {
+                "urgent": false,
+                "restartable": true,
+                "priority": 3
+            }
+        }))
+        .unwrap();
+
+        assert_eq!(summary.data.unwrap().priority, Some(3));
     }
 }

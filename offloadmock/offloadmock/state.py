@@ -159,6 +159,7 @@ class MockTask(BaseModel):
             "id": self.id.model_dump(by_alias=True),
             "capability": self.id.cap,
             "urgent": self.urgent,
+            "priority": self.data.priority,
             "status": self.status.value,
             "agentId": self.agent_id,
             "targetAgentId": self.target_agent_id,
@@ -495,6 +496,48 @@ class AppStore:
                 {"event": "cancelRequested", "at": iso_z(now_utc())}
             )
             return task
+
+    def set_task_priority(
+        self,
+        task_id: TaskId,
+        priority: int,
+        api_key: str,
+        skip_owner: bool,
+    ) -> Dict[str, Any]:
+        from .errors import AppError
+
+        with self._lock:
+            task = self.tasks.get(f"{task_id.cap}[{task_id.id}]")
+            if task is None:
+                raise AppError.not_found(str(task_id))
+            if not skip_owner and task.data.api_key != api_key:
+                raise AppError.not_found(str(task_id))
+            if not task.is_assignable():
+                raise AppError.conflict(
+                    f"Task {task_id} is already assigned (status: {task.status.value}) "
+                    "and its priority can no longer be changed"
+                )
+            if task.urgent:
+                raise AppError.bad_request(
+                    f"Task {task_id} is urgent; priority does not apply to the urgent queue"
+                )
+            previous_priority = task.data.priority
+            task.data.priority = priority
+            task.history.append(
+                {
+                    "event": "priorityChanged",
+                    "previousPriority": previous_priority,
+                    "priority": priority,
+                    "at": iso_z(now_utc()),
+                }
+            )
+            return {
+                "id": task.id.model_dump(by_alias=True),
+                "priority": priority,
+                "previousPriority": previous_priority,
+                "status": TaskStatus.QUEUED.value,
+                "message": "Task priority updated",
+            }
 
     def has_pending_or_assigned_for(self, capability: str) -> bool:
         base = base_capability(capability)

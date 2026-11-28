@@ -7,8 +7,9 @@ use log::info;
 
 use crate::{
     db::{agent::AgentStorage, persistent_task_storage::TaskStorage},
+    error::AppError,
     models::{AssignedTask, UnassignedTask},
-    schema::TaskId,
+    schema::{TaskId, TaskPriority},
     utils::base_capability,
 };
 
@@ -87,6 +88,63 @@ impl RegularTaskStore {
             .await
             .shift_remove(task_id)
             .map(|task| task.assign_to(agent_id))
+    }
+
+    /// Update the scheduling priority of a still-unassigned regular task in both
+    /// persistent Sled storage and the in-memory queue while preserving `created_at`.
+    ///
+    /// Holds the in-memory write lock across the synchronous transactional Sled
+    /// update so `assign_task` / `remove_task` / `reconcile_unassigned_from_persistent`
+    /// cannot observe divergent priorities or resurrect a task whose persistent
+    /// record was concurrently claimed.
+    ///
+    /// Returns:
+    /// - `Ok(Some(previous_priority))` when the unassigned task was updated
+    /// - `Ok(None)` when no unassigned regular task with `task_id` exists
+    /// - `Err(AppError::NotFound)` when `!skip_owner` and `api_key` does not own it
+    /// - `Err(AppError::Conflict)` if a concurrent claim/cancel removed it from Sled mid-flight
+    pub async fn update_priority(
+        &self,
+        task_id: &TaskId,
+        priority: TaskPriority,
+        task_storage: &TaskStorage,
+        api_key: &str,
+        skip_owner: bool,
+    ) -> Result<Option<TaskPriority>, AppError> {
+        let mut guard = self.tasks.write().await;
+        if let Some(mem_task) = guard.get_mut(task_id) {
+            if !skip_owner && mem_task.data.api_key != api_key {
+                return Err(AppError::NotFound(task_id.to_string()));
+            }
+            return match task_storage.update_unassigned_priority(task_id, priority)? {
+                Some(previous) => {
+                    mem_task.data.priority = priority;
+                    Ok(Some(previous))
+                }
+                None => {
+                    // Persistent unassigned entry was already removed by a concurrent
+                    // pickup, cancellation, or timeout sweep waiting for this write lock.
+                    Err(AppError::Conflict(format!(
+                        "Task {} is no longer unassigned",
+                        task_id
+                    )))
+                }
+            };
+        }
+
+        // Fallback if a task exists in Sled `tasks_unassigned` before being loaded into memory.
+        if let Some(mut disk_task) = task_storage.get_unassigned(task_id)? {
+            if !skip_owner && disk_task.data.api_key != api_key {
+                return Err(AppError::NotFound(task_id.to_string()));
+            }
+            if let Some(previous) = task_storage.update_unassigned_priority(task_id, priority)? {
+                disk_task.data.priority = priority;
+                guard.insert(task_id.clone(), disk_task);
+                return Ok(Some(previous));
+            }
+        }
+
+        Ok(None)
     }
 
     /// Pick the next assignable non-urgent task for an agent: **highest
@@ -537,5 +595,118 @@ mod tests {
             .await
             .expect("a task is eligible");
         assert_eq!(picked.id.id, "t-low");
+    }
+
+    #[tokio::test]
+    async fn update_priority_reorders_queue_and_enforces_ownership_and_claim_races() {
+        let cap = "test.cap";
+        let (agents, _agent_guard) = agent_storage_with_online_agent(cap);
+        let task_guard = tempdir::TempDirGuard::new();
+        let task_storage = TaskStorage::open(task_guard.path()).expect("open task storage");
+        let store = RegularTaskStore::new();
+
+        let now = Utc::now();
+        let mut older_low = prio_task(
+            cap,
+            "t-low",
+            now - TimeDelta::seconds(300),
+            TaskPriority::Low,
+        );
+        older_low.data.api_key = "owner-key".into();
+        let mut regular = prio_task(
+            cap,
+            "t-reg",
+            now - TimeDelta::seconds(200),
+            TaskPriority::Regular,
+        );
+        regular.data.api_key = "owner-key".into();
+        let mut newer_high = prio_task(
+            cap,
+            "t-high",
+            now - TimeDelta::seconds(100),
+            TaskPriority::High,
+        );
+        newer_high.data.api_key = "owner-key".into();
+
+        for t in [&older_low, &regular, &newer_high] {
+            task_storage.add_unassigned(t).unwrap();
+            store.add_task(t.clone()).await;
+        }
+
+        // Wrong owner gets NotFound unless skip_owner is true.
+        assert!(matches!(
+            store
+                .update_priority(
+                    &older_low.id,
+                    TaskPriority::Critical,
+                    &task_storage,
+                    "other-key",
+                    false
+                )
+                .await,
+            Err(AppError::NotFound(_))
+        ));
+
+        // Promote `t-low` to High: because its `created_at` (300s ago) is preserved,
+        // it now beats `t-high` (100s ago) at the same High priority!
+        let prev = store
+            .update_priority(
+                &older_low.id,
+                TaskPriority::High,
+                &task_storage,
+                "owner-key",
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(prev, Some(TaskPriority::Low));
+        assert_eq!(
+            task_storage
+                .get_unassigned(&older_low.id)
+                .unwrap()
+                .unwrap()
+                .data
+                .priority,
+            TaskPriority::High
+        );
+
+        let caps = vec![cap.to_string()];
+        let picked = store
+            .find_with_capabilities_for_tier(&caps, 0, &agents, "agent-1")
+            .await
+            .unwrap();
+        assert_eq!(picked.id.id, "t-low");
+
+        // Management override (`skip_owner = true`) demotes `t-high` to Low behind `t-reg`.
+        let prev_high = store
+            .update_priority(&newer_high.id, TaskPriority::Low, &task_storage, "", true)
+            .await
+            .unwrap();
+        assert_eq!(prev_high, Some(TaskPriority::High));
+
+        store.remove_task(&older_low.id).await;
+        task_storage.remove_unassigned(&older_low.id).unwrap();
+
+        let next = store
+            .find_with_capabilities_for_tier(&caps, 0, &agents, "agent-1")
+            .await
+            .unwrap();
+        assert_eq!(next.id.id, "t-reg");
+
+        // Simulate mid-pickup race: persistent `unassigned` removed before memory entry.
+        task_storage.remove_unassigned(&regular.id).unwrap();
+        assert!(matches!(
+            store
+                .update_priority(
+                    &regular.id,
+                    TaskPriority::Critical,
+                    &task_storage,
+                    "owner-key",
+                    false
+                )
+                .await,
+            Err(AppError::Conflict(_))
+        ));
+        assert!(task_storage.get_unassigned(&regular.id).unwrap().is_none());
     }
 }

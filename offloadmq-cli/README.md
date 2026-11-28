@@ -54,6 +54,7 @@ Commands:
   heuristics Inspect execution-history records and aggregate statistics
   storage   Inspect and manage buckets owned by every client API key
   cancel    Cancel a running or queued resource
+  priority  Change scheduling priority of an unassigned resource
   reset     Reset (permanently clear) all of a resource type
   help      Print this message or the help of the given subcommand(s)
 ```
@@ -70,7 +71,7 @@ omqcli list tasks [--unassigned-only] [--cap <capability>]
 (or `/online_ext` with `--ext`) — the same extended-capability convention documented
 in the root [CLAUDE.md](../CLAUDE.md#extended-capability-attributes).
 
-`list tasks` is the full task-control view — see [Task control](#task-control-list-tasks-describe-task-cancel-task-reset-tasks)
+`list tasks` is the full task-control view — see [Task control](#task-control-list-tasks-describe-task-cancel-task-priority-task-reset-tasks)
 below.
 
 ### `describe`
@@ -97,11 +98,11 @@ omqcli delete agent <id> [-y|--yes]
 Permanently removes an agent from the registry (`POST /management/agents/delete/{id}`).
 Prompts for confirmation unless `-y`/`--yes` is passed.
 
-### Task control: `list tasks`, `describe task`, `cancel task`, `reset tasks`
+### Task control: `list tasks`, `describe task`, `cancel task`, `priority task`, `reset tasks`
 
 Full parity with the management frontend's Tasks page (`TasksPage.jsx` /
 `TaskDataRenderer.jsx`) — everything it can do to a task, `omqcli` can do too.
-All four commands hit `/management/tasks/*` and need only the management token
+All five commands hit `/management/tasks/*` and need only the management token
 (no client API key, no task ownership check — that's the point of the
 management override).
 
@@ -115,6 +116,9 @@ omqcli describe task llm.mistral 01ARZ3NDE4V2XTGZUVY7   # full detail: metadata,
 omqcli cancel task llm.mistral 01ARZ3NDE4V2XTGZUVY7      # prompts for confirmation
 omqcli cancel task llm.mistral 01ARZ3NDE4V2XTGZUVY7 -y   # skip the prompt
 
+omqcli priority task llm.mistral 01ARZ3NDE4V2XTGZUVY7 high   # 0|low, 1|regular, 2|high, or 3|critical
+omqcli priority task llm.mistral 01ARZ3NDE4V2XTGZUVY7 3      # numeric equivalent
+
 omqcli reset tasks                              # DESTRUCTIVE — clears every task, prompts for confirmation
 omqcli reset tasks -y                           # skip the prompt
 ```
@@ -122,7 +126,7 @@ omqcli reset tasks -y                           # skip the prompt
 - **`list tasks`** fetches `GET /management/tasks/list` (all four buckets:
   urgent/regular × assigned/unassigned) and prints one table per non-empty
   bucket — task id, capability, status, stage, agent (resolved to short
-  id + name), flags (`urgent`/`restartable`), and creation time. The server
+  id + name), flags (`urgent`, `restartable`, non-regular `prio:*`), and creation time. The server
   caps every bucket (default 200, newest first); `--limit N` (max 1000),
   `--status active|terminal|all` and `--all` (status=all, limit=1000) tune it, and
   a `note:` line on stderr says when anything was cut off. `--unassigned-only`
@@ -130,7 +134,7 @@ omqcli reset tasks -y                           # skip the prompt
 - **`describe task <cap> <id>`** scans the same response for a matching
   `(cap, id)` — there's no server-side get-by-id endpoint, only the full list —
   and prints everything: which queue/bucket it's in, status/stage, timestamps,
-  assigned agent, flags, the full JSON payload, the result (on
+  assigned agent, priority (`low (0)`..`critical (3)`), flags, the full JSON payload, the result (on
   completion/failure), the accumulated log, and the history of state
   transitions. Errors clearly if the task isn't found (it may already be
   archived/expired).
@@ -141,6 +145,13 @@ omqcli reset tasks -y                           # skip the prompt
   in-flight tasks move to `cancelRequested` (the agent gets HTTP 499 on its
   next progress/resolve call). Fails with `404` if the task doesn't exist or
   `409` if it's already terminal/cancel-requested.
+- **`priority task <cap> <id> <priority>`** calls
+  `POST /management/tasks/priority/{cap}/{id}` to change the scheduling priority
+  of an unassigned non-urgent task (`0`/`low`, `1`/`regular`, `2`/`high`,
+  `3`/`critical`). Preserves the task's original `createdAt` timestamp for FIFO
+  ordering within the new priority tier. Fails with `409` if the task has already
+  been assigned to an agent, `400` if the task is in the urgent queue, or `404`
+  if it does not exist.
 - **`reset tasks`** calls `POST /management/tasks/reset` — clears **every**
   task, in-memory and persisted, with no way to undo it. Same destructive
   operation as the Tasks page's "Reset" button. Always confirms unless `-y`.
@@ -299,7 +310,7 @@ of guessing.
 
 ## How it talks to the server
 
-- `auth`, `list`, `describe`, `delete`, `status`, `cancel`, `reset` all call the **management API**
+- `auth`, `list`, `describe`, `delete`, `status`, `cancel`, `priority`, `reset` all call the **management API**
   (`/management/*`), authenticated with `Authorization: Bearer <management-token>`.
 - `agent <id> <action>` calls the **client API**'s blocking submit endpoint
   (`POST /api/task/submit_blocking`) using the **management override** header
@@ -362,4 +373,4 @@ with the global `--http-timeout <secs>` flag or `OMQCLI_HTTP_TIMEOUT=<secs>`
 | [`src/config.rs`](src/config.rs) | `~/.omqcli.yaml` load/save |
 | [`src/models.rs`](src/models.rs) | `Agent` and related structs deserialized from the management API, plus id-matching logic |
 | [`src/output.rs`](src/output.rs) | Table/detail printing, agent resolution, slavemode result printing |
-| [`src/commands/`](src/commands/) | One module per top-level command (`auth.rs`, `list.rs`, `describe.rs`, `delete.rs`, `agent.rs`, `status.rs`, `task.rs`) — `task.rs` backs `list tasks`/`describe task`/`cancel task`/`reset tasks` |
+| [`src/commands/`](src/commands/) | One module per top-level command (`auth.rs`, `list.rs`, `describe.rs`, `delete.rs`, `agent.rs`, `status.rs`, `task.rs`) — `task.rs` backs `list tasks`/`describe task`/`cancel task`/`priority task`/`reset tasks` |

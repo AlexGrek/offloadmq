@@ -229,6 +229,15 @@ def _validate_priority(v: Any) -> int:
     return v
 
 
+def _validate_required_priority(v: Any) -> int:
+    if v is None or isinstance(v, bool) or not isinstance(v, int) or v not in TASK_PRIORITIES:
+        raise ValueError(
+            f"invalid priority {v!r}: expected 0 (low), 1 (regular), "
+            "2 (high) or 3 (critical)"
+        )
+    return v
+
+
 class TaskSubmissionRequest(CamelModel):
     capability: str
     urgent: bool = False
@@ -257,12 +266,39 @@ class ApiKeyRequest(CamelModel):
     api_key: str
 
 
+class TaskPriorityRequest(CamelModel):
+    priority: int
+    api_key: Optional[str] = None
+
+    @field_validator("priority", mode="before")
+    @classmethod
+    def _priority(cls, v: Any) -> int:
+        return _validate_required_priority(v)
+
+
+class MgmtTaskPriorityRequest(CamelModel):
+    priority: int
+
+    @field_validator("priority", mode="before")
+    @classmethod
+    def _priority(cls, v: Any) -> int:
+        return _validate_required_priority(v)
+
+
 class TaskId(CamelModel):
     cap: str
     id: str
 
     def __str__(self) -> str:  # mirrors Display: "{cap}[{id}]"
         return f"{self.cap}[{self.id}]"
+
+
+class TaskPriorityUpdateResponse(CamelModel):
+    id: TaskId
+    priority: int
+    previous_priority: int
+    status: TaskStatus
+    message: str
 
 
 class TaskSubmissionResponse(CamelModel):
@@ -273,6 +309,7 @@ class TaskStatusResponse(CamelModel):
     id: TaskId
     status: TaskStatus
     created_at: datetime
+    priority: int = DEFAULT_TASK_PRIORITY
     # skip_serializing_if = Option::is_none
     stage: Optional[str] = None
     output: Optional[Any] = None

@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, State, rejection::JsonRejection},
+    http::HeaderMap,
     response::IntoResponse,
 };
 use serde_json::json;
@@ -16,7 +17,7 @@ use crate::{
     error::AppError,
     middleware::OptionalMgmtOverride,
     mq::types::UrgentSubmitOutcome,
-    schema::{ApiKeyRequest, TaskId, TaskSubmissionRequest},
+    schema::{ApiKeyRequest, TaskId, TaskPriorityRequest, TaskSubmissionRequest},
     state::AppState,
 };
 
@@ -67,6 +68,26 @@ pub async fn cancel_task(
 ) -> Result<impl IntoResponse, AppError> {
     let task_id = TaskId::from_url(id, cap)?;
     let resp = service::do_cancel_task(&app_state, task_id, &req.api_key, mgmt.is_active()).await?;
+    Ok(Json(resp))
+}
+
+pub async fn set_task_priority(
+    State(app_state): State<Arc<AppState>>,
+    mgmt: OptionalMgmtOverride,
+    headers: HeaderMap,
+    Path((cap, id)): Path<(String, String)>,
+    payload: Result<Json<TaskPriorityRequest>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(req) = payload.map_err(|e| AppError::BadRequest(e.body_text()))?;
+    let task_id = TaskId::from_url(id, cap)?;
+    let api_key = headers
+        .get("X-API-Key")
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&req.api_key);
+    let resp =
+        service::do_set_task_priority(&app_state, task_id, req.priority, api_key, mgmt.is_active())
+            .await?;
     Ok(Json(resp))
 }
 

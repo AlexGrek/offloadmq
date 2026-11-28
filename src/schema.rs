@@ -64,6 +64,16 @@ impl From<TaskPriority> for u8 {
     }
 }
 
+/// Deserialize an explicit, required priority integer (`0..=3`), rejecting
+/// `null` rather than silently defaulting to [`TaskPriority::Regular`].
+fn deserialize_required_priority<'de, D>(deserializer: D) -> Result<TaskPriority, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let n = u8::deserialize(deserializer)?;
+    TaskPriority::try_from(Some(n)).map_err(serde::de::Error::custom)
+}
+
 /// Represents the overall status of a task in the system.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -404,6 +414,38 @@ pub struct ApiKeyRequest {
     pub api_key: String,
 }
 
+/// Request body for changing a still-unassigned task's priority via the Client API
+/// (`POST /api/task/priority/{cap}/{id}`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskPriorityRequest {
+    /// Client API key (optional when authenticated via `X-API-Key` or `X-MGMT-API-KEY`).
+    #[serde(default)]
+    pub api_key: String,
+    #[serde(deserialize_with = "deserialize_required_priority")]
+    pub priority: TaskPriority,
+}
+
+/// Request body for changing a still-unassigned task's priority via the Management API
+/// (`POST /management/tasks/priority/{cap}/{id}`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MgmtTaskPriorityRequest {
+    #[serde(deserialize_with = "deserialize_required_priority")]
+    pub priority: TaskPriority,
+}
+
+/// Response returned after updating a queued task's scheduling priority.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskPriorityUpdateResponse {
+    pub id: TaskId,
+    pub priority: TaskPriority,
+    pub previous_priority: TaskPriority,
+    pub status: TaskStatus,
+    pub message: String,
+}
+
 /// Unique task identifier that contains queue id (capability) and task id within that queue
 #[derive(Debug, Clone, Serialize, Deserialize, Default, Eq, PartialEq, Hash)]
 #[serde(rename_all = "camelCase")]
@@ -458,8 +500,7 @@ impl TypicalRuntimeParameters {
         // client asks for, so past runs can be normalised by effort before
         // being averaged. Everything else falls back to a plain average.
         let base = crate::utils::base_capability(capability);
-        let scales_with_effort =
-            base.starts_with("imggen.") || base.starts_with("img-utils.");
+        let scales_with_effort = base.starts_with("imggen.") || base.starts_with("img-utils.");
         if !scales_with_effort {
             return None;
         }
@@ -481,6 +522,8 @@ impl TypicalRuntimeParameters {
 pub struct TaskStatusResponse {
     pub id: TaskId,
     pub status: TaskStatus,
+    #[serde(default)]
+    pub priority: TaskPriority,
     pub created_at: chrono::DateTime<chrono::Utc>,
     /// Optional field describing the current stage (e.g., "processing_data").
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -497,7 +540,11 @@ pub struct TaskStatusResponse {
     /// Informational: the effort parameters (resolution/length) extracted from
     /// this task's own payload. `typical_runtime_seconds` above is already scaled
     /// by these — consumers do not need to re-derive or apply any scaling themselves.
-    #[serde(default, skip_serializing_if = "Option::is_none", rename = "typicalRuntimeParameters")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "typicalRuntimeParameters"
+    )]
     pub typical_runtime_parameters: Option<TypicalRuntimeParameters>,
 }
 
@@ -603,6 +650,49 @@ mod tests {
             serde_json::json!("high"),
         ] {
             assert!(submission(serde_json::json!({ "priority": bad })).is_err());
+        }
+    }
+
+    #[test]
+    fn priority_update_request_requires_explicit_valid_integer() {
+        for (n, expected) in [
+            (0, TaskPriority::Low),
+            (1, TaskPriority::Regular),
+            (2, TaskPriority::High),
+            (3, TaskPriority::Critical),
+        ] {
+            let client_req: TaskPriorityRequest =
+                serde_json::from_value(serde_json::json!({ "apiKey": "k", "priority": n }))
+                    .unwrap();
+            assert_eq!(client_req.api_key, "k");
+            assert_eq!(client_req.priority, expected);
+
+            let header_req: TaskPriorityRequest =
+                serde_json::from_value(serde_json::json!({ "priority": n })).unwrap();
+            assert_eq!(header_req.api_key, "");
+            assert_eq!(header_req.priority, expected);
+
+            let mgmt_req: MgmtTaskPriorityRequest =
+                serde_json::from_value(serde_json::json!({ "priority": n })).unwrap();
+            assert_eq!(mgmt_req.priority, expected);
+        }
+
+        for bad in [
+            serde_json::json!({}),
+            serde_json::json!({ "priority": null }),
+            serde_json::json!({ "priority": 4 }),
+            serde_json::json!({ "priority": -1 }),
+            serde_json::json!({ "priority": "high" }),
+            serde_json::json!({ "priority": true }),
+        ] {
+            assert!(
+                serde_json::from_value::<TaskPriorityRequest>(bad.clone()).is_err(),
+                "expected {bad} to fail TaskPriorityRequest deserialization"
+            );
+            assert!(
+                serde_json::from_value::<MgmtTaskPriorityRequest>(bad.clone()).is_err(),
+                "expected {bad} to fail MgmtTaskPriorityRequest deserialization"
+            );
         }
     }
 

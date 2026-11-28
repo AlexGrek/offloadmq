@@ -8,6 +8,7 @@ use axum::{
     Json,
     extract::{
         Path, Query, State, WebSocketUpgrade,
+        rejection::JsonRejection,
         ws::{Message, WebSocket},
     },
     response::{
@@ -275,6 +276,19 @@ pub async fn cancel_task(
 ) -> Result<impl IntoResponse, AppError> {
     let task_id = schema::TaskId::from_url(id, cap)?;
     let resp = crate::api::client::service::do_cancel_task(&state, task_id, "", true).await?;
+    Ok(Json(resp))
+}
+
+pub async fn set_task_priority(
+    State(state): State<Arc<AppState>>,
+    Path((cap, id)): Path<(String, String)>,
+    payload: Result<Json<schema::MgmtTaskPriorityRequest>, JsonRejection>,
+) -> Result<impl IntoResponse, AppError> {
+    let Json(req) = payload.map_err(|e| AppError::BadRequest(e.body_text()))?;
+    let task_id = schema::TaskId::from_url(id, cap)?;
+    let resp =
+        crate::api::client::service::do_set_task_priority(&state, task_id, req.priority, "", true)
+            .await?;
     Ok(Json(resp))
 }
 

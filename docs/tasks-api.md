@@ -27,6 +27,7 @@ Tasks flow through a client-server-agent pipeline:
 6. **Agent resolves** the task via `POST /private/agent/task/resolve/{cap}/{id}`
 7. **Client polls** task status via `POST /api/task/poll/{cap}/{id}` to get results — or, for many tasks at once, opens a single `GET /api/task/watch` WebSocket and receives push updates instead (see [Watch Tasks](#watch-tasks-websocket))
 8. *(Optional)* **Client cancels** a task via `POST /api/task/cancel/{cap}/{id}`
+9. *(Optional)* **Client changes priority** of a queued non-urgent task via `POST /api/task/priority/{cap}/{id}`
 
 ### Key Concepts
 
@@ -44,15 +45,15 @@ Tasks flow through a client-server-agent pipeline:
 ## Client API
 
 Base path: `/api/*`
-Authentication: `apiKey` field in JSON body
+Authentication: `apiKey` field in JSON body (or `X-API-Key` header)
 
 #### Management Override (`X-MGMT-API-KEY`)
 
 Any client API endpoint can be called with a management token instead of a client API key. Pass the management token in the `X-MGMT-API-KEY` HTTP header — when present and valid, the server:
 
-- Skips the `apiKey` JSON body validation (the field must still be present for JSON parsing, but its value is ignored)
+- Skips the `apiKey` JSON body validation (on most endpoints the field must still be present for JSON parsing, though its value is ignored; on `POST /api/task/priority/{cap}/{id}` `apiKey` may be omitted)
 - Bypasses per-key capability restrictions (all capabilities are accessible)
-- Bypasses task ownership checks on poll and cancel endpoints
+- Bypasses task ownership checks on poll, cancel, and priority endpoints
 - Bypasses bucket ownership checks on submit endpoints
 
 ```bash
@@ -269,7 +270,7 @@ Checks the status of a task by ID. Works for both urgent and regular tasks.
 
 **Response** (200 OK)
 
-Pending task (just submitted, not yet picked up by an agent). `stage`, `output`, and `typicalRuntimeParameters` are omitted entirely (not sent as `null`) when unset — only `log` and `typicalRuntimeSeconds` are always present, as `null`:
+Pending task (just submitted, not yet picked up by an agent). `stage`, `output`, and `typicalRuntimeParameters` are omitted entirely (not sent as `null`) when unset — `priority` is always present, and `log` and `typicalRuntimeSeconds` are always present (as `null` when unset):
 ```json
 {
   "id": {
@@ -277,6 +278,7 @@ Pending task (just submitted, not yet picked up by an agent). `stage`, `output`,
     "id": "01ARZ3NDE4V2XTGZUVY7"
   },
   "status": "queued",
+  "priority": 1,
   "createdAt": "2026-03-18T14:30:00Z",
   "log": null,
   "typicalRuntimeSeconds": null
@@ -291,6 +293,7 @@ Running task (agent has picked it up; estimate available if heuristic data exist
     "id": "01ARZ3NDE4V2XTGZUVY7"
   },
   "status": "running",
+  "priority": 1,
   "createdAt": "2026-03-18T14:30:00Z",
   "stage": "inference",
   "log": "Loading model from /models/mistral-7b...\nModel loaded in 2.5s\nProcessing prompt...\n",
@@ -306,6 +309,7 @@ Completed task. `stage` is cleared (and therefore omitted) on every terminal tra
     "id": "01ARZ3NDE4V2XTGZUVY7"
   },
   "status": "completed",
+  "priority": 1,
   "createdAt": "2026-03-18T14:30:00Z",
   "output": {
     "result": "2 + 2 = 4",
@@ -325,6 +329,7 @@ Failed task:
     "id": "01ARZ3NDE4V2XTGZUVY7"
   },
   "status": "failed",
+  "priority": 1,
   "createdAt": "2026-03-18T14:30:00Z",
   "output": {
     "error": "Out of memory",
@@ -339,6 +344,7 @@ Failed task:
 |-------|-------------|
 | `id` | Task identifier |
 | `status` | Current task status (see Task Lifecycle below) |
+| `priority` | Scheduling priority for non-urgent tasks (`0` low, `1` regular, `2` high, `3` critical). Always present. |
 | `createdAt` | ISO 8601 UTC timestamp when the task was submitted. Always present. |
 | `stage` | Optional human-readable current stage (e.g., "inference", "post-processing"). **Omitted from the response entirely when unset** — not sent as `null`. |
 | `output` | Task result object. **Omitted entirely** until the task reaches `completed` or `failed`. |
@@ -363,7 +369,7 @@ Failed task:
 
 | Status | Reason |
 |--------|--------|
-| `401` | API key not found or missing |
+| `401` / `403` | API key not found, revoked, or missing |
 | `404` | Task not found (may have been archived) |
 | `500` | Server error retrieving task |
 
@@ -541,7 +547,7 @@ Assigned/running task (cancel requested):
 
 | Status | Reason |
 |--------|--------|
-| `401` | API key not found or missing |
+| `401` / `403` | API key not found, revoked, or missing |
 | `404` | Task not found or not owned by this API key |
 | `409` | Task is already in a terminal state (`completed`, `failed`, `canceled`) or already `cancelRequested` |
 | `500` | Server error |
@@ -567,6 +573,78 @@ When the agent sends a progress update or resolves a task that is in `cancelRequ
 3. **Final report**: The agent sends a resolve with the partial output collected so far. The server saves the output but keeps the task in `cancelRequested` state (the status in the resolve is ignored). The server returns 499 again, which the agent accepts silently.
 
 Cancellation is **not instantaneous** — it is graceful. The agent finishes any in-flight I/O, collects partial results, and reports them before moving on to the next task.
+
+---
+
+### Set Task Priority
+
+```
+POST /api/task/priority/{cap}/{id}
+Content-Type: application/json
+```
+
+Update the scheduling [priority](#task-priority) (`0`..`3`) of an **unassigned non-urgent** task in place. Once an agent has claimed a task, its priority can no longer be changed (`409 Conflict`). Urgent tasks use a strict FIFO queue and reject priority changes (`400 Bad Request`).
+
+**Path parameters**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `cap` | string | The capability (queue) — must be percent-encoded; slashes (`/`) become `%2F`, colons (`:`) become `%3A` |
+| `id` | string | The time-sortable task ID |
+
+**Request body**
+
+```json
+{
+  "apiKey": "your-client-api-key",
+  "priority": 2
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `apiKey` | string | Conditional | Your client API key. May be omitted when `X-API-Key` or `X-MGMT-API-KEY` header is provided. |
+| `priority` | integer | Yes | New scheduling priority: `0` (low), `1` (regular), `2` (high), or `3` (critical). Must be an explicit integer `0..=3` (`null`, booleans, strings, and out-of-range integers return `400`). |
+
+**Response** (200 OK)
+
+```json
+{
+  "id": {
+    "cap": "llm.mistral",
+    "id": "01ARZ3NDE4V2XTGZUVY7"
+  },
+  "priority": 2,
+  "previousPriority": 1,
+  "status": "queued",
+  "message": "Task priority updated"
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `id` | Task identifier (`{ cap, id }`) |
+| `priority` | Effective priority after the update (`0..=3`) |
+| `previousPriority` | Priority the task held before the update (`0..=3`) |
+| `status` | Always `"queued"` (priority changes only apply to unassigned tasks) |
+| `message` | Human-readable confirmation |
+
+**Error responses**
+
+| Status | Reason |
+|--------|--------|
+| `400` | `priority` missing, `null`, non-integer, or outside `0..=3`; or the task is an unassigned **urgent** task |
+| `403` | API key missing, not found, or revoked (or invalid `X-MGMT-API-KEY`) |
+| `404` | Task not found or not owned by this API key |
+| `409` | Task has already been assigned to an agent (including running, completed, failed, or canceled tasks) |
+| `500` | Server error updating persistent storage |
+
+**Notes**
+
+- **Ownership enforced:** Only the client API key that submitted the task can change its priority (unless `X-MGMT-API-KEY` is supplied, or the management endpoint [`POST /management/tasks/priority/{cap}/{id}`](management-api.md#set-task-priority) is used).
+- **FIFO preserved within priority:** Changing `priority` updates the task atomically in persistent Sled storage and in memory while keeping its original `createdAt` timestamp untouched, so the task takes its natural FIFO position relative to peers of the same priority.
+- **Immediate dispatch:** After updating priority, the server immediately triggers capability dispatch so any connected eligible agent with free capacity can receive the reprioritized task right away.
+- **Idempotent:** Setting `priority` to its current value succeeds (`200 OK`) with `priority == previousPriority`.
 
 ---
 
@@ -1039,7 +1117,7 @@ When multiple agents can handle a task:
 <a id="task-priority"></a>
 **Task priority**
 
-Non-urgent tasks carry an integer `priority`, set by the client on submit:
+Non-urgent tasks carry an integer `priority`, set by the client on submit and editable while the task is still `queued` via [`POST /api/task/priority/{cap}/{id}`](#set-task-priority) (or [`POST /management/tasks/priority/{cap}/{id}`](management-api.md#set-task-priority)):
 
 | Value | Meaning |
 |-------|---------|
@@ -1054,7 +1132,9 @@ among those. It is strict — a lower-priority task is handed out only when no
 higher-priority task is eligible for that agent, so a steady stream of high
 priority work can hold low priority tasks back indefinitely (use `maxWaitSecs`
 if a low priority task must not wait forever). Tasks stored before the field
-existed are treated as `1`. The urgent queue ignores `priority`.
+existed are treated as `1`. Changing a queued task's priority keeps its original
+`createdAt` timestamp so FIFO order within the target priority is preserved.
+The urgent queue ignores `priority`.
 
 **Notes**
 
@@ -1421,6 +1501,8 @@ Client Submission
      ↓                                  ↓
      ↓                           [Client Cancels]  (POST /cancel/{cap}/{id})
      ↓                                  → queued tasks: immediately canceled
+     ↓                           [Client Changes Priority]  (POST /priority/{cap}/{id})
+     ↓                                  → queued non-urgent tasks: reordered in place
      ↓
 [Agent Polls]  (urgent first, then regular)
      ↓
@@ -1444,6 +1526,7 @@ Client Submission
 | From | Event | To | Notes |
 |------|-------|----|----|
 | `pending` | Task queued by server | `queued` | Immediate for regular, after poll for urgent |
+| `queued` | Client updates priority (POST /priority) | `queued` | Non-urgent only; reorders queue while keeping original `createdAt` |
 | `queued` | Agent claims (POST /take) | `assigned` | Exact transfer point |
 | `assigned` | Agent updates (POST /progress) | `starting` | Optional; agent may skip to `running` |
 | `starting` \| `queued` | Agent sends progress | `running` | When log/stage is first sent |
@@ -1464,7 +1547,7 @@ Client Submission
 
 | Code | Meaning | Endpoint |
 |------|---------|----------|
-| `200 OK` | Request succeeded | Poll, login, progress, resolve, update |
+| `200 OK` | Request succeeded | Poll, priority, cancel, login, progress, resolve, update |
 | `201 Created` | Resource created | Submit task (regular), register agent |
 | `202 Accepted` | Request accepted, processing | Submit blocking, submit urgent |
 
@@ -1472,12 +1555,12 @@ Client Submission
 
 | Code | Meaning | Common Reasons |
 |------|---------|----------------|
-| `400 Bad Request` | Malformed request | Invalid JSON, missing required field, invalid capability format |
-| `401 Unauthorized` | Auth failed | Missing/invalid api_key, API key lacks capability |
-| `403 Forbidden` | Access denied | Bucket not owned by API key, insufficient permissions |
+| `400 Bad Request` | Malformed request | Invalid JSON, missing required field, invalid capability format, invalid priority, priority change on urgent task |
+| `401 Unauthorized` | Auth failed | Missing/invalid agent JWT, API key lacks capability |
+| `403 Forbidden` | Access denied | Missing/invalid client API key or management token, bucket not owned by API key |
 | `404 Not Found` | Resource missing | Task not found, bucket not found, agent not found |
 | `408 Timeout` | Timeout waiting | `/submit_blocking` waited 60s with no result |
-| `409 Conflict` | Conflict | Task already claimed by another agent |
+| `409 Conflict` | Conflict | Task already claimed by another agent, or priority change attempted on assigned/terminal task |
 | `413 Payload Too Large` | File too large | Upload exceeds bucket size limit |
 | `499 Client Closed Request` | Client cancelled | Task is in `cancelRequested` state; agent should stop work. Logs/output are still saved but status is not changed. |
 
@@ -1723,6 +1806,17 @@ TASK_ID="01ARZ3NDE4V2XTGZUVY7"
 curl -X POST "http://localhost:3069/api/task/poll/$TASK_CAP/$TASK_ID" \
   -H "Content-Type: application/json" \
   -d '{"apiKey": "my-client-key"}'
+```
+
+### cURL - Change Queued Task Priority
+
+```bash
+TASK_CAP="llm.mistral"
+TASK_ID="01ARZ3NDE4V2XTGZUVY7"
+
+curl -X POST "http://localhost:3069/api/task/priority/$TASK_CAP/$TASK_ID" \
+  -H "Content-Type: application/json" \
+  -d '{"apiKey": "my-client-key", "priority": 3}'
 ```
 
 ---

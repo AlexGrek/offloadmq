@@ -358,6 +358,20 @@ impl Client {
         Ok(resp.json()?)
     }
 
+    /// Change the scheduling priority (`0..=3`) of an unassigned non-urgent
+    /// task regardless of who owns it. Returns the raw
+    /// `{id, priority, previousPriority, status, message}` response.
+    pub fn set_task_priority(&self, cap: &str, id: &str, priority: u8) -> Result<Value> {
+        let path = format!(
+            "/management/tasks/priority/{}/{}",
+            encode_path_segment(cap),
+            encode_path_segment(id)
+        );
+        let body = serde_json::json!({ "priority": priority });
+        let resp = Self::check_status(self.http.post(self.url(&path)).json(&body).send()?)?;
+        Ok(resp.json()?)
+    }
+
     /// Clear every task — urgent and regular, assigned and unassigned.
     /// Destructive; callers should confirm with the operator first.
     pub fn reset_tasks(&self) -> Result<()> {

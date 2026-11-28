@@ -83,6 +83,11 @@ enum Command {
         #[command(subcommand)]
         target: CancelTarget,
     },
+    /// Change scheduling priority of an unassigned resource
+    Priority {
+        #[command(subcommand)]
+        target: PriorityTarget,
+    },
     /// Reset (permanently clear) all of a resource type
     Reset {
         #[command(subcommand)]
@@ -325,6 +330,19 @@ enum CancelTarget {
 }
 
 #[derive(Subcommand)]
+enum PriorityTarget {
+    /// Change scheduling priority of one unassigned non-urgent task (bypasses ownership checks)
+    Task {
+        /// Task capability (queue)
+        cap: String,
+        /// Task id
+        id: String,
+        /// New priority: 0|low, 1|regular, 2|high, or 3|critical
+        priority: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum ResetTarget {
     /// Clear every task — urgent and regular, queued and running. Destructive.
     Tasks {
@@ -560,6 +578,11 @@ fn main() {
         },
         Command::Cancel { target } => match target {
             CancelTarget::Task { cap, id, yes } => commands::task::cancel(&cap, &id, yes),
+        },
+        Command::Priority { target } => match target {
+            PriorityTarget::Task { cap, id, priority } => {
+                commands::task::priority(&cap, &id, &priority)
+            }
         },
         Command::Reset { target } => match target {
             ResetTarget::Tasks { yes } => commands::task::reset(yes),

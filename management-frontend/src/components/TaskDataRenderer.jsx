@@ -271,13 +271,15 @@ function canCancelTask(status) {
   return !TERMINAL_STATUSES.has(status) && status !== 'cancelRequested';
 }
 
-function TaskCard({ task, isAssigned, onCancel }) {
+function TaskCard({ task, isAssigned, onCancel, onChangePriority }) {
   const [expanded, setExpanded] = useState(false);
   const [canceling, setCanceling] = useState(false);
+  const [updatingPriority, setUpdatingPriority] = useState(false);
   const { id, agentId, assignedAt, createdAt, data, status, stage, log, result, history } = task;
   const cap = data?.capability || id?.cap;
   const priority = taskPriority(data);
   const cancelable = onCancel && id?.id && cap && canCancelTask(status);
+  const canEditPriority = !isAssigned && !data?.urgent && onChangePriority && id?.id && cap;
 
   const handleCancel = async (e) => {
     e.stopPropagation();
@@ -289,6 +291,20 @@ function TaskCard({ task, isAssigned, onCancel }) {
       alert(`Failed to cancel task: ${err.message || err}`);
     } finally {
       setCanceling(false);
+    }
+  };
+
+  const handlePriorityChange = async (e) => {
+    e.stopPropagation();
+    const nextPriority = Number(e.target.value);
+    if (!canEditPriority || updatingPriority || nextPriority === priority) return;
+    setUpdatingPriority(true);
+    try {
+      await onChangePriority(cap, id.id, nextPriority);
+    } catch (err) {
+      alert(`Failed to update task priority: ${err.message || err}`);
+    } finally {
+      setUpdatingPriority(false);
     }
   };
 
@@ -342,12 +358,45 @@ function TaskCard({ task, isAssigned, onCancel }) {
               { label: 'Task ID',    value: id?.id,         mono: true  },
               { label: 'Capability', value: data?.capability || id?.cap, mono: true },
               { label: 'Created',    value: fmtTs(createdAt)             },
-              {
-                label: 'Priority',
-                value: data?.urgent
-                  ? `${priorityLabel(priority)} (${priority}) · ignored for urgent`
-                  : `${priorityLabel(priority)} (${priority})`,
-              },
+            ].map(({ label, value, mono }) => (
+              <div key={label} style={{ fontSize: '0.78rem' }}>
+                <div style={{ color: 'var(--muted)', fontWeight: 700, marginBottom: '2px', fontSize: '0.70rem', textTransform: 'uppercase', letterSpacing: '.4px' }}>{label}</div>
+                <div className={mono ? 'mono' : ''} style={{ wordBreak: 'break-all', fontSize: mono ? '0.76rem' : undefined }}>{value || '—'}</div>
+              </div>
+            ))}
+            <div style={{ fontSize: '0.78rem' }}>
+              <div style={{ color: 'var(--muted)', fontWeight: 700, marginBottom: '2px', fontSize: '0.70rem', textTransform: 'uppercase', letterSpacing: '.4px' }}>Priority</div>
+              {canEditPriority ? (
+                <select
+                  aria-label="Task priority"
+                  data-testid="task-priority-select"
+                  value={priority}
+                  disabled={updatingPriority}
+                  onChange={handlePriorityChange}
+                  style={{
+                    fontSize: '0.78rem',
+                    padding: '3px 8px',
+                    borderRadius: '6px',
+                    border: '1px solid var(--border)',
+                    background: 'var(--code-bg)',
+                    color: 'inherit',
+                  }}
+                >
+                  {Object.entries(PRIORITY_CONFIG).map(([num, cfg]) => (
+                    <option key={num} value={Number(num)}>
+                      {cfg.label} ({num})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div>
+                  {data?.urgent
+                    ? `${priorityLabel(priority)} (${priority}) · ignored for urgent`
+                    : `${priorityLabel(priority)} (${priority})`}
+                </div>
+              )}
+            </div>
+            {[
               ...(isAssigned && assignedAt ? [{ label: 'Assigned At', value: fmtTs(assignedAt) }] : []),
               ...(agentId ? [{ label: 'Agent', value: agentId, mono: true }] : []),
             ].map(({ label, value, mono }) => (
@@ -383,7 +432,7 @@ function TaskCard({ task, isAssigned, onCancel }) {
   );
 }
 
-function TaskGroup({ title, tasks, isAssigned, onCancel }) {
+function TaskGroup({ title, tasks, isAssigned, onCancel, onChangePriority }) {
   if (!tasks || tasks.length === 0) return null;
   return (
     <div style={{ marginBottom: '4px' }}>
@@ -391,13 +440,21 @@ function TaskGroup({ title, tasks, isAssigned, onCancel }) {
         {title} <span style={{ fontWeight: 400 }}>({tasks.length})</span>
       </div>
       <ul className="list">
-        {tasks.map(task => <TaskCard key={task.id?.id} task={task} isAssigned={isAssigned} onCancel={onCancel} />)}
+        {tasks.map(task => (
+          <TaskCard
+            key={task.id?.id}
+            task={task}
+            isAssigned={isAssigned}
+            onCancel={onCancel}
+            onChangePriority={onChangePriority}
+          />
+        ))}
       </ul>
     </div>
   );
 }
 
-function CategorySection({ name, category, onCancel }) {
+function CategorySection({ name, category, onCancel, onChangePriority }) {
   const total = (category?.assigned?.length || 0) + (category?.unassigned?.length || 0);
   if (total === 0) return null;
   return (
@@ -407,14 +464,14 @@ function CategorySection({ name, category, onCancel }) {
         <span className="chip">{total} task{total !== 1 ? 's' : ''}</span>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-        <TaskGroup title="Assigned" tasks={category?.assigned} isAssigned={true} onCancel={onCancel} />
-        <TaskGroup title="Unassigned" tasks={category?.unassigned} isAssigned={false} onCancel={onCancel} />
+        <TaskGroup title="Assigned" tasks={category?.assigned} isAssigned={true} onCancel={onCancel} onChangePriority={onChangePriority} />
+        <TaskGroup title="Unassigned" tasks={category?.unassigned} isAssigned={false} onCancel={onCancel} onChangePriority={onChangePriority} />
       </div>
     </div>
   );
 }
 
-const TaskDataRenderer = ({ data, onCancel }) => {
+const TaskDataRenderer = ({ data, onCancel, onChangePriority }) => {
   if (!data) return <div style={{ color: 'var(--muted)', fontStyle: 'italic' }}>No data.</div>;
 
   const total = Object.values(data).reduce((sum, cat) =>
@@ -425,7 +482,13 @@ const TaskDataRenderer = ({ data, onCancel }) => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
       {Object.keys(data).map(cat => (
-        <CategorySection key={cat} name={cat} category={data[cat]} onCancel={onCancel} />
+        <CategorySection
+          key={cat}
+          name={cat}
+          category={data[cat]}
+          onCancel={onCancel}
+          onChangePriority={onChangePriority}
+        />
       ))}
     </div>
   );

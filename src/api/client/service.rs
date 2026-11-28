@@ -10,7 +10,10 @@ use crate::{
     error::AppError,
     models::{AssignedTask, UnassignedTask},
     mq::{scheduler::submit_urgent_task, types::UrgentSubmitOutcome},
-    schema::{TaskId, TaskStatus, TaskStatusResponse, TaskSubmissionRequest},
+    schema::{
+        TaskId, TaskPriority, TaskPriorityUpdateResponse, TaskStatus, TaskStatusResponse,
+        TaskSubmissionRequest,
+    },
     state::{AppState, StreamEvent, TaskLifecycleEvent, TaskQueueKind},
     utils::base_capability,
 };
@@ -208,17 +211,13 @@ pub async fn do_poll_task_status(
                 Some(ass.into_status_report())
             }
         })
-        .or(state
-            .regular
-            .get_task(&task_id)
-            .await
-            .and_then(|unass| {
-                if !skip_owner && unass.data.api_key != api_key {
-                    None
-                } else {
-                    Some(unass.into_status_report())
-                }
-            }))
+        .or(state.regular.get_task(&task_id).await.and_then(|unass| {
+            if !skip_owner && unass.data.api_key != api_key {
+                None
+            } else {
+                Some(unass.into_status_report())
+            }
+        }))
         .or(state
             .storage
             .tasks
@@ -237,6 +236,68 @@ pub async fn do_poll_task_status(
     if let Some(urgent) = state.urgent.get_assigned_task(&task_id).await {
         return Ok(PollOutcome::FoundUrgent(Box::new(urgent)));
     }
+    Err(AppError::NotFound(task_id.to_string()))
+}
+
+pub async fn do_set_task_priority(
+    state: &Arc<AppState>,
+    task_id: TaskId,
+    priority: TaskPriority,
+    api_key: &str,
+    skip_owner: bool,
+) -> Result<TaskPriorityUpdateResponse, AppError> {
+    if let Some(previous_priority) = state
+        .regular
+        .update_priority(
+            &task_id,
+            priority,
+            &state.storage.tasks,
+            api_key,
+            skip_owner,
+        )
+        .await?
+    {
+        info!(
+            "Task {} priority updated: {:?} -> {:?}",
+            task_id, previous_priority, priority
+        );
+        emit_task_lifecycle(
+            state,
+            TaskLifecycleEvent {
+                task_id: task_id.clone(),
+                queue: TaskQueueKind::Regular,
+                action: "priority_changed".to_string(),
+                agent_id: None,
+                status: Some(TaskStatus::Queued),
+                result_status: None,
+                stage: None,
+            },
+        );
+        crate::mq::dispatch::dispatch_for_capability(state, &task_id.cap).await;
+        return Ok(TaskPriorityUpdateResponse {
+            id: task_id,
+            priority,
+            previous_priority,
+            status: TaskStatus::Queued,
+            message: "Task priority updated".to_string(),
+        });
+    }
+
+    if let Some(assigned) = state.storage.tasks.get_assigned(&task_id)? {
+        if !skip_owner && assigned.data.api_key != api_key {
+            return Err(AppError::NotFound(task_id.to_string()));
+        }
+        return Err(AppError::Conflict(format!(
+            "Task {} is already assigned (status: {:?})",
+            task_id, assigned.status
+        )));
+    }
+
+    state
+        .urgent
+        .check_priority_change(&task_id, api_key, skip_owner)
+        .await?;
+
     Err(AppError::NotFound(task_id.to_string()))
 }
 
@@ -467,5 +528,270 @@ fn emit_urgent_expired_if_needed(state: &Arc<AppState>, outcome: &UrgentSubmitOu
                 stage: None,
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{
+        AgentWsConfig, AppConfig, HeuristicsConfig, OpenRouterConfig, RetentionConfig,
+        StaleAgentsConfig, StorageConfig, TaskWatchConfig,
+    };
+    use crate::db::app_storage::AppStorage;
+    use crate::middleware::auth::Auth;
+    use crate::state::AppChannels;
+
+    struct TempDirGuard(std::path::PathBuf);
+
+    impl TempDirGuard {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "offloadmq-service-test-{}-{}",
+                std::process::id(),
+                uuid::Uuid::new_v4()
+            ));
+            std::fs::create_dir_all(&path).expect("create temp dir");
+            Self(path)
+        }
+
+        fn path(&self) -> &str {
+            self.0.to_str().expect("utf-8 temp path")
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn test_state() -> (Arc<AppState>, TempDirGuard) {
+        let guard = TempDirGuard::new();
+        let storage_cfg = StorageConfig {
+            backend: "local".into(),
+            local_root: format!("{}/files", guard.path()),
+            webdav_endpoint: None,
+            webdav_username: None,
+            webdav_password: None,
+            s3_bucket: None,
+            s3_region: None,
+            s3_access_key_id: None,
+            s3_secret_access_key: None,
+            s3_endpoint: None,
+            max_buckets_per_key: 16,
+            bucket_size_bytes: 1024 * 1024,
+            bucket_ttl_minutes: 60,
+        };
+        let app_storage = AppStorage::new(guard.path(), &storage_cfg).expect("open app storage");
+        let config = AppConfig {
+            jwt_secret: "test-secret".into(),
+            database_root_path: guard.path().into(),
+            agent_api_keys: vec!["agent-key".into()],
+            client_api_keys: vec!["owner-key".into(), "other-key".into()],
+            management_token: "mgmt-token".into(),
+            host: "127.0.0.1".into(),
+            port: 0,
+            max_request_body_bytes: 1024 * 1024,
+            storage: storage_cfg,
+            heuristics: HeuristicsConfig {
+                ttl_days: 7,
+                max_records_per_runner_cap: 100,
+                cleanup_interval_min_hours: 16,
+                cleanup_interval_max_hours: 22,
+            },
+            stale_agents: StaleAgentsConfig {
+                ttl_days: 7,
+                cleanup_interval_min_hours: 16,
+                cleanup_interval_max_hours: 22,
+            },
+            retention: RetentionConfig {
+                task_archive_days: 30,
+                service_message_days: 30,
+            },
+            db_compact_on_start: false,
+            agent_ws: AgentWsConfig {
+                heartbeat_min_secs: 60,
+                heartbeat_max_secs: 90,
+                claim_grace_secs: 120,
+            },
+            task_watch: TaskWatchConfig {
+                tick_ms: 1000,
+                full_sync_secs: 30,
+                max_tracked: 100,
+            },
+            openrouter: OpenRouterConfig {
+                model_aliases: vec![],
+                max_wait_secs: 60,
+                timeout_secs: 300,
+                max_body_bytes: 1024 * 1024,
+            },
+        };
+        let auth = Auth::new(config.jwt_secret.as_bytes());
+        let (channels, _workers) = AppChannels::new();
+        let state = Arc::new(AppState::new(app_storage, config.clone(), auth, channels));
+        state
+            .storage
+            .client_keys
+            .initialize_from_list(&config.client_api_keys)
+            .expect("init client keys");
+        (state, guard)
+    }
+
+    #[tokio::test]
+    async fn set_task_priority_handles_queued_assigned_urgent_and_ownership() {
+        let (state, _guard) = test_state();
+        let mut rx = state.subscribe_stream();
+
+        let SubmitOutcome::Queued { id, .. } = do_submit_task(
+            &state,
+            TaskSubmissionRequest {
+                capability: "llm.test".into(),
+                priority: TaskPriority::Low,
+                payload: serde_json::json!({"prompt": "hi"}),
+                api_key: "owner-key".into(),
+                ..Default::default()
+            },
+            false,
+        )
+        .await
+        .expect("submit queued task") else {
+            panic!("expected queued outcome");
+        };
+
+        // Non-owner cannot probe or mutate the task.
+        assert!(matches!(
+            do_set_task_priority(
+                &state,
+                id.clone(),
+                TaskPriority::Critical,
+                "other-key",
+                false
+            )
+            .await,
+            Err(AppError::NotFound(_))
+        ));
+
+        // Owner updates priority while queued; lifecycle event fires and poll reflects it.
+        let updated = do_set_task_priority(
+            &state,
+            id.clone(),
+            TaskPriority::Critical,
+            "owner-key",
+            false,
+        )
+        .await
+        .expect("update priority");
+        assert_eq!(updated.previous_priority, TaskPriority::Low);
+        assert_eq!(updated.priority, TaskPriority::Critical);
+        assert_eq!(updated.status, TaskStatus::Queued);
+
+        let Ok(StreamEvent::TaskLifecycle(ev)) = rx.try_recv() else {
+            panic!("expected priority_changed lifecycle event");
+        };
+        assert_eq!(ev.action, "priority_changed");
+        assert_eq!(ev.task_id, id);
+
+        let PollOutcome::Found(polled) =
+            do_poll_task_status(&state, id.clone(), "owner-key", false)
+                .await
+                .expect("poll queued task")
+        else {
+            panic!("expected regular poll outcome");
+        };
+        assert_eq!(polled.priority, TaskPriority::Critical);
+
+        // Once assigned, owner & management receive 409 Conflict, while non-owner still gets 404.
+        let assigned = state
+            .regular
+            .assign_task(&id, "agent-1")
+            .await
+            .expect("assign in memory");
+        state.storage.tasks.remove_unassigned(&id).unwrap();
+        state.storage.tasks.update_assigned(&assigned).unwrap();
+
+        assert!(matches!(
+            do_set_task_priority(&state, id.clone(), TaskPriority::Low, "other-key", false).await,
+            Err(AppError::NotFound(_))
+        ));
+        assert!(matches!(
+            do_set_task_priority(&state, id.clone(), TaskPriority::Low, "owner-key", false).await,
+            Err(AppError::Conflict(_))
+        ));
+        assert!(matches!(
+            do_set_task_priority(&state, id.clone(), TaskPriority::Low, "", true).await,
+            Err(AppError::Conflict(_))
+        ));
+
+        // Urgent unassigned task rejects priority change with 400 (or 404 for non-owner);
+        // urgent assigned task rejects with 409.
+        let urgent_id = TaskId {
+            cap: "llm.test".into(),
+            id: "urgent-1".into(),
+        };
+        state
+            .urgent
+            .add_task(
+                UnassignedTask {
+                    id: urgent_id.clone(),
+                    data: TaskSubmissionRequest {
+                        capability: "llm.test".into(),
+                        urgent: true,
+                        api_key: "owner-key".into(),
+                        ..Default::default()
+                    },
+                    created_at: Utc::now(),
+                },
+                60,
+                None,
+            )
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            do_set_task_priority(
+                &state,
+                urgent_id.clone(),
+                TaskPriority::High,
+                "other-key",
+                false
+            )
+            .await,
+            Err(AppError::NotFound(_))
+        ));
+        assert!(matches!(
+            do_set_task_priority(
+                &state,
+                urgent_id.clone(),
+                TaskPriority::High,
+                "owner-key",
+                false
+            )
+            .await,
+            Err(AppError::BadRequest(_))
+        ));
+
+        assert!(state.urgent.assign_task(&urgent_id, "agent-1").await);
+        assert!(matches!(
+            do_set_task_priority(
+                &state,
+                urgent_id.clone(),
+                TaskPriority::High,
+                "owner-key",
+                false
+            )
+            .await,
+            Err(AppError::Conflict(_))
+        ));
+
+        // Unknown task returns 404.
+        let missing = TaskId {
+            cap: "llm.test".into(),
+            id: "does-not-exist".into(),
+        };
+        assert!(matches!(
+            do_set_task_priority(&state, missing, TaskPriority::High, "owner-key", false).await,
+            Err(AppError::NotFound(_))
+        ));
     }
 }

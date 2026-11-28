@@ -358,6 +358,36 @@ impl UrgentTaskStore {
         }
     }
 
+    /// If `task_id` lives in the urgent store, reject priority changes with the
+    /// appropriate status: `404` when owned by another client key, `409` when
+    /// already assigned, or `400` when still unassigned (the urgent queue is
+    /// strictly FIFO and does not use `TaskPriority`). Returns `Ok(())` if the
+    /// task is not in the urgent store.
+    pub async fn check_priority_change(
+        &self,
+        task_id: &TaskId,
+        api_key: &str,
+        skip_owner: bool,
+    ) -> Result<(), AppError> {
+        let tasks = self.tasks.read().await;
+        let Some(entry) = tasks.get(task_id) else {
+            return Ok(());
+        };
+        if !skip_owner && entry.task.data.api_key != api_key {
+            return Err(AppError::NotFound(task_id.to_string()));
+        }
+        if let Some(ref assigned) = entry.assigned_task {
+            return Err(AppError::Conflict(format!(
+                "Task {} is already assigned (status: {:?})",
+                task_id, assigned.status
+            )));
+        }
+        Err(AppError::BadRequest(format!(
+            "Cannot change priority of urgent task {}: urgent queue is strictly FIFO",
+            task_id
+        )))
+    }
+
     /// Cancel an urgent task (queued or in-flight). Returns `Canceled` when the
     /// task was still waiting for an agent, `CancelRequested` when an agent
     /// already holds it.

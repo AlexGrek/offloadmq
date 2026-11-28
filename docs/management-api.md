@@ -28,7 +28,7 @@ Administrative endpoints for monitoring and managing agents, tasks, and client A
 The management API is the control plane for OffloadMQ. It provides:
 
 - **Monitoring** — List agents, tasks, capabilities
-- **Management** — Create/revoke API keys, remove agents, reset tasks
+- **Management** — Create/revoke API keys, cancel or reprioritize tasks, remove agents, reset tasks
 - **Inspection** — View system version, online agent status, Kubernetes pod logs (in-cluster)
 
 All endpoints require the `MGMT_TOKEN` environment variable set at server startup. Pass it as:
@@ -459,6 +459,66 @@ Assigned / running task (cancel signal sent to agent):
 - In-flight tasks move to `cancelRequested`; agents receive HTTP 499 on the next progress/resolve call and should stop work
 - Queued tasks are canceled immediately and move to terminal `canceled` state
 - Same semantics as `POST /api/task/cancel/{cap}/{id}` with management override, but no client API key in the body
+
+---
+
+### Set Task Priority
+
+```
+POST /management/tasks/priority/{cap}/{id}
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+Update the scheduling priority (`0`..`3`) of any **unassigned non-urgent** task in the queue. Bypasses API-key ownership checks and requires only the management token.
+
+**Path parameters**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `cap` | string | Task capability / queue name (URL-encoded if it contains special characters) |
+| `id` | string | Task ID |
+
+**Request body**
+
+```json
+{
+  "priority": 2
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `priority` | integer | Yes | New scheduling priority: `0` (low), `1` (regular), `2` (high), or `3` (critical). Must be an explicit integer `0..=3`. |
+
+**Response** (200 OK)
+
+```json
+{
+  "id": { "cap": "llm.mistral", "id": "01ARZ3NDE4V2XTGZUVY7" },
+  "priority": 2,
+  "previousPriority": 1,
+  "status": "queued",
+  "message": "Task priority updated"
+}
+```
+
+**Error responses**
+
+| Status | Reason |
+|--------|--------|
+| `400` | `priority` missing, `null`, non-integer, or outside `0..=3`; or the task is an unassigned **urgent** task |
+| `403` | Missing or invalid `Authorization: Bearer` management token |
+| `404` | Task not found |
+| `409` | Task has already been assigned to an agent (or is already terminal) |
+| `500` | Server error |
+
+**Notes**
+
+- Applies only to **unassigned non-urgent** tasks; urgent tasks use a strict FIFO queue and return `400`
+- Preserves the task's original `createdAt` timestamp so FIFO order within the target priority is maintained
+- Emits a `priority_changed` lifecycle event on `/management/tasks/stream/{ws,sse}` and immediately triggers capability dispatch
+- Same semantics as [`POST /api/task/priority/{cap}/{id}`](tasks-api.md#set-task-priority) with `X-MGMT-API-KEY`, without needing a client API key
 
 ---
 
@@ -1336,6 +1396,20 @@ curl -X POST "$BASE/management/tasks/cancel/$(python3 -c "import urllib.parse; p
   -H "Authorization: Bearer $MGMT_TOKEN" | jq .
 ```
 
+### cURL - Change a Queued Task's Priority
+
+```bash
+MGMT_TOKEN="my-management-token"
+BASE="http://localhost:3069"
+CAP="llm.mistral"
+TASK_ID="01ARZ3NDE4V2XTGZUVY7"
+
+curl -X POST "$BASE/management/tasks/priority/$(python3 -c "import urllib.parse; print(urllib.parse.quote('$CAP'))")/$TASK_ID" \
+  -H "Authorization: Bearer $MGMT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"priority": 3}' | jq .
+```
+
 ### cURL - Kubernetes Pod Logs
 
 Requires the server to run in-cluster with `k8sLogs.enabled`. Set `BASE` to your OffloadMQ URL (ingress or in-cluster service if curling from another pod).
@@ -1370,9 +1444,9 @@ The management token can also be used to call any client API endpoint (`/api/*`)
 
 When `X-MGMT-API-KEY` is present and valid:
 
-- The `apiKey` field in the JSON body is **not validated** (but must be present for JSON parsing)
+- The `apiKey` field in the JSON body is **not validated** (and on `POST /api/task/priority/{cap}/{id}` may be omitted altogether)
 - All capability restrictions are bypassed — any capability can be used
-- Task ownership checks are bypassed on poll and cancel endpoints
+- Task ownership checks are bypassed on poll, cancel, and priority endpoints
 - Bucket ownership checks are bypassed on submit endpoints
 
 ### Example: Trigger Force-Rescan on All Agents

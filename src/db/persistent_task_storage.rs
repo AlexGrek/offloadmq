@@ -5,12 +5,12 @@ use chrono::Utc;
 use log::info;
 use sled::Db;
 use sled::Transactional;
-use sled::transaction::{TransactionError, abort};
+use sled::transaction::{ConflictableTransactionError, TransactionError, abort};
 
 use crate::{
     error::AppError,
     models::{AssignedTask, UnassignedTask},
-    schema::{TaskId, TaskStatus},
+    schema::{TaskId, TaskPriority, TaskStatus},
     utils::base_capability,
 };
 
@@ -82,6 +82,41 @@ impl TaskStorage {
         let bytes = rmp_serde::to_vec_named(task)?;
         self.unassigned.insert(key.as_bytes(), bytes)?;
         Ok(())
+    }
+
+    /// Atomically update the scheduling priority of a still-unassigned task.
+    ///
+    /// Runs inside a single Sled transaction on `tasks_unassigned`: if the key
+    /// is missing (never existed, or already removed by `assign_task`, cancel,
+    /// or timeout sweep), returns `Ok(None)` without inserting anything —
+    /// guaranteeing an already-claimed task can never be resurrected.
+    pub fn update_unassigned_priority(
+        &self,
+        id: &TaskId,
+        priority: TaskPriority,
+    ) -> Result<Option<TaskPriority>, AppError> {
+        let key = Self::make_key(id);
+        let res = self.unassigned.transaction(|un| {
+            let Some(value) = un.get(key.as_bytes())? else {
+                return Ok(None);
+            };
+            let mut task: UnassignedTask = rmp_serde::from_slice(&value)
+                .map_err(|e| ConflictableTransactionError::Abort(AppError::from(e)))?;
+            let previous = task.data.priority;
+            if previous != priority {
+                task.data.priority = priority;
+                let bytes = rmp_serde::to_vec_named(&task)
+                    .map_err(|e| ConflictableTransactionError::Abort(AppError::from(e)))?;
+                un.insert(key.as_bytes(), bytes)?;
+            }
+            Ok(Some(previous))
+        });
+
+        match res {
+            Ok(prev) => Ok(prev),
+            Err(TransactionError::Abort(err)) => Err(err),
+            Err(TransactionError::Storage(e)) => Err(AppError::Database(e)),
+        }
     }
 
     /// Move a task from unassigned to assigned when agent confirms.
@@ -556,7 +591,9 @@ impl TaskStorage {
         let count = orphaned.len();
         for mut task in orphaned {
             let agent_id = task.agent_id.clone();
-            task.fail_by_server(&format!("agent {agent_id} went offline and stopped reporting"));
+            task.fail_by_server(&format!(
+                "agent {agent_id} went offline and stopped reporting"
+            ));
             self.update_assigned(&task)?;
             info!(
                 "Task {} orphaned (agent {} offline and silent), marked failed",
@@ -772,10 +809,12 @@ mod tests {
         assert_eq!(task.status, TaskStatus::Failed);
         assert!(task.finished_at.is_some());
         assert!(task.log.unwrap().contains("no longer reports it"));
-        assert!(task.result.unwrap()["error"]
-            .as_str()
-            .unwrap()
-            .contains("no longer reports it"));
+        assert!(
+            task.result.unwrap()["error"]
+                .as_str()
+                .unwrap()
+                .contains("no longer reports it")
+        );
 
         // A second pass (or a resolve that already landed) must not rewrite it.
         assert!(!store.fail_disowned_assigned(&tid("lost"), "a1").unwrap());
@@ -798,10 +837,18 @@ mod tests {
         assert_eq!(store.expire_timed_out_unassigned().unwrap(), 1);
         let failed = store.get_assigned(&tid("stale")).unwrap().unwrap();
         assert_eq!(failed.status, TaskStatus::Failed);
-        let error = failed.result.unwrap()["error"].as_str().unwrap().to_string();
+        let error = failed.result.unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .to_string();
         assert!(error.contains("maxWaitSecs (300s)"), "{error}");
         assert!(error.contains("test.cap"), "{error}");
-        assert!(failed.log.unwrap().contains("[server] Task failed: no agent"));
+        assert!(
+            failed
+                .log
+                .unwrap()
+                .contains("[server] Task failed: no agent")
+        );
     }
 
     const DAY: i64 = 24 * 60 * 60;
@@ -994,5 +1041,68 @@ mod tests {
         let active = store.list_active_assigned().unwrap();
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].id.id, "live");
+    }
+
+    #[test]
+    fn update_unassigned_priority_persists_without_resurrecting_assigned_tasks() {
+        let (store, _guard) = storage();
+        let created = Utc::now() - TimeDelta::seconds(42);
+        let task = UnassignedTask {
+            id: tid("p1"),
+            data: TaskSubmissionRequest {
+                capability: "test.cap".into(),
+                priority: TaskPriority::Low,
+                ..Default::default()
+            },
+            created_at: created,
+        };
+        store.add_unassigned(&task).unwrap();
+
+        let prev = store
+            .update_unassigned_priority(&tid("p1"), TaskPriority::Critical)
+            .unwrap();
+        assert_eq!(prev, Some(TaskPriority::Low));
+
+        let updated = store.get_unassigned(&tid("p1")).unwrap().unwrap();
+        assert_eq!(updated.data.priority, TaskPriority::Critical);
+        assert_eq!(updated.created_at, created);
+
+        // No-op update returns current priority cleanly.
+        assert_eq!(
+            store
+                .update_unassigned_priority(&tid("p1"), TaskPriority::Critical)
+                .unwrap(),
+            Some(TaskPriority::Critical)
+        );
+
+        // Once claimed into `assigned`, updating priority returns None and must NOT
+        // resurrect a duplicate in `tasks_unassigned`.
+        let assigned_task = store.assign_task(&tid("p1"), "a1").unwrap();
+        assert_eq!(assigned_task.data.priority, TaskPriority::Critical);
+        assert_eq!(
+            store
+                .update_unassigned_priority(&tid("p1"), TaskPriority::Low)
+                .unwrap(),
+            None
+        );
+        assert!(store.get_unassigned(&tid("p1")).unwrap().is_none());
+        assert_eq!(
+            store
+                .get_assigned(&tid("p1"))
+                .unwrap()
+                .unwrap()
+                .data
+                .priority,
+            TaskPriority::Critical
+        );
+
+        // Unknown task returns None without inserting anything.
+        assert_eq!(
+            store
+                .update_unassigned_priority(&tid("missing"), TaskPriority::High)
+                .unwrap(),
+            None
+        );
+        assert!(store.get_unassigned(&tid("missing")).unwrap().is_none());
     }
 }

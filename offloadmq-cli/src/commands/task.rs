@@ -1,12 +1,23 @@
 use std::io::{self, Write};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use owo_colors::OwoColorize;
 
 use crate::client::{Client, TaskQuery};
 use crate::config::Config;
 use crate::models::{TaskSummary, TasksOverview};
 use crate::output;
+
+/// Parse a CLI priority argument (`0`..=`3` or `low`/`regular`/`high`/`critical`).
+pub fn parse_priority(raw: &str) -> Result<u8> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "0" | "low" => Ok(0),
+        "1" | "regular" => Ok(1),
+        "2" | "high" => Ok(2),
+        "3" | "critical" => Ok(3),
+        _ => bail!("invalid priority {raw:?}: expected 0|low, 1|regular, 2|high, or 3|critical"),
+    }
+}
 
 /// Find one task by (cap, id) across all four buckets and report which queue/
 /// bucket it lives in — there's no server-side get-by-id, only the full list.
@@ -140,6 +151,39 @@ pub fn cancel(cap: &str, id: &str, yes: bool) -> Result<()> {
     Ok(())
 }
 
+pub fn priority(cap: &str, id: &str, priority_raw: &str) -> Result<()> {
+    let priority = parse_priority(priority_raw)?;
+    let cfg = Config::load()?;
+    let (server, key) = cfg.require()?;
+    let client = Client::new(&server, &key)?;
+
+    let raw = client.set_task_priority(cap, id, priority)?;
+    let prev = raw
+        .get("previousPriority")
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u8::try_from(v).ok());
+    let next = raw
+        .get("priority")
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u8::try_from(v).ok())
+        .unwrap_or(priority);
+    let message = raw.get("message").and_then(|v| v.as_str()).unwrap_or("");
+
+    let transition = match prev {
+        Some(prev) => format!(
+            "{} ({prev}) → {} ({next})",
+            output::priority_label(prev),
+            output::priority_label(next).cyan()
+        ),
+        None => format!("→ {} ({next})", output::priority_label(next).cyan()),
+    };
+    println!(
+        "{} {cap}[{id}] priority {transition} — {message}",
+        "OK".green().bold()
+    );
+    Ok(())
+}
+
 pub fn reset(yes: bool) -> Result<()> {
     let cfg = Config::load()?;
     let (server, key) = cfg.require()?;
@@ -159,4 +203,27 @@ pub fn reset(yes: bool) -> Result<()> {
     client.reset_tasks()?;
     println!("{} all tasks reset", "OK".green().bold());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_priority;
+
+    #[test]
+    fn parses_numeric_and_named_priorities() {
+        assert_eq!(parse_priority("0").unwrap(), 0);
+        assert_eq!(parse_priority("low").unwrap(), 0);
+        assert_eq!(parse_priority("LOW").unwrap(), 0);
+        assert_eq!(parse_priority("1").unwrap(), 1);
+        assert_eq!(parse_priority("regular").unwrap(), 1);
+        assert_eq!(parse_priority("2").unwrap(), 2);
+        assert_eq!(parse_priority("High").unwrap(), 2);
+        assert_eq!(parse_priority("3").unwrap(), 3);
+        assert_eq!(parse_priority(" critical ").unwrap(), 3);
+
+        assert!(parse_priority("4").is_err());
+        assert!(parse_priority("-1").is_err());
+        assert!(parse_priority("urgent").is_err());
+        assert!(parse_priority("").is_err());
+    }
 }

@@ -56,9 +56,11 @@ impl UnassignedTask {
     }
 
     pub fn into_status_report(self) -> TaskStatusResponse {
+        let priority = self.data.priority;
         TaskStatusResponse {
             id: self.id,
             status: TaskStatus::Queued,
+            priority,
             created_at: self.created_at,
             stage: None,
             output: None,
@@ -193,9 +195,11 @@ impl AssignedTask {
     }
 
     pub fn into_status_report(self) -> TaskStatusResponse {
+        let priority = self.data.priority;
         TaskStatusResponse {
             id: self.id,
             status: self.status,
+            priority,
             created_at: self.created_at,
             stage: self.stage,
             output: self.result,

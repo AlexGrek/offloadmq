@@ -374,3 +374,134 @@ def test_generate_rejects_unknown_priority():
         json={"capability": "debug.echo", "priority": 4},
     )
     assert resp.status_code in (400, 422), resp.text
+
+
+def test_task_priority_update_reorders_unassigned_and_enforces_rules():
+    _reset()
+    agent_id, key = _register(["debug.echo"])
+    agent_headers = _auth(agent_id, key)
+
+    # Create another client key to verify ownership checks.
+    client.post(
+        "/management/client_api_keys/update",
+        headers=MGMT_HEADERS,
+        json={"key": "other_client_key", "capabilities": ["*"]},
+    )
+
+    low_gen = client.post(
+        "/testing/tasks/generate_for_capability",
+        headers=MGMT_HEADERS,
+        json={"capability": "debug.echo", "count": 1, "priority": 0, "apiKey": CLIENT_KEY},
+    ).json()["tasks"][0]
+    reg_gen = client.post(
+        "/testing/tasks/generate_for_capability",
+        headers=MGMT_HEADERS,
+        json={"capability": "debug.echo", "count": 1, "priority": 1, "apiKey": CLIENT_KEY},
+    ).json()["tasks"][0]
+    urg_gen = client.post(
+        "/testing/tasks/generate_for_capability",
+        headers=MGMT_HEADERS,
+        json={"capability": "debug.echo", "count": 1, "urgent": True, "apiKey": CLIENT_KEY},
+    ).json()["tasks"][0]
+
+    low_id = low_gen["id"]["id"]
+    reg_id = reg_gen["id"]["id"]
+    urg_id = urg_gen["id"]["id"]
+
+    # Non-owner gets 404.
+    wrong_owner = client.post(
+        f"/api/task/priority/debug.echo/{low_id}",
+        headers={"X-API-Key": "other_client_key"},
+        json={"priority": 3},
+    )
+    assert wrong_owner.status_code == 404
+
+    # Invalid / missing / null priority gets 400.
+    for bad_body in ({}, {"priority": None}, {"priority": 4}, {"priority": -1}, {"priority": True}):
+        bad = client.post(
+            f"/api/task/priority/debug.echo/{low_id}",
+            headers={"X-API-Key": CLIENT_KEY},
+            json=bad_body,
+        )
+        assert bad.status_code == 400, (bad_body, bad.text)
+
+    # Urgent unassigned task gets 400; once taken, gets 409.
+    urg_resp = client.post(
+        f"/api/task/priority/debug.echo/{urg_id}",
+        headers={"X-API-Key": CLIENT_KEY},
+        json={"priority": 3},
+    )
+    assert urg_resp.status_code == 400
+    assert (
+        client.post(
+            f"/private/agent/take/debug.echo/{urg_id}", headers=agent_headers
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/task/priority/debug.echo/{urg_id}",
+            headers={"X-API-Key": CLIENT_KEY},
+            json={"priority": 3},
+        ).status_code
+        == 409
+    )
+
+    # Owner promotes low_id from 0 -> 3.
+    ok = client.post(
+        f"/api/task/priority/debug.echo/{low_id}",
+        headers={"X-API-Key": CLIENT_KEY},
+        json={"priority": 3},
+    )
+    assert ok.status_code == 200, ok.text
+    body = ok.json()
+    assert body["priority"] == 3
+    assert body["previousPriority"] == 0
+    assert body["status"] == "queued"
+
+    # Management endpoint can adjust reg_id to 2 regardless of owner.
+    mgmt_ok = client.post(
+        f"/management/tasks/priority/debug.echo/{reg_id}",
+        headers=MGMT_HEADERS,
+        json={"priority": 2},
+    )
+    assert mgmt_ok.status_code == 200, mgmt_ok.text
+    assert mgmt_ok.json()["previousPriority"] == 1
+    assert mgmt_ok.json()["priority"] == 2
+
+    # Poll regular queue: low_id (now 3) comes out before reg_id (now 2).
+    first = client.get("/private/agent/task/poll", headers=agent_headers).json()
+    assert first["id"]["id"] == low_id
+    assert first["data"]["priority"] == 3
+    assert (
+        client.post(
+            f"/private/agent/take/debug.echo/{low_id}", headers=agent_headers
+        ).status_code
+        == 200
+    )
+
+    # Once assigned, changing priority fails with 409 for owner and mgmt, 404 for wrong key.
+    assert (
+        client.post(
+            f"/api/task/priority/debug.echo/{low_id}",
+            headers={"X-API-Key": "other_client_key"},
+            json={"priority": 1},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/task/priority/debug.echo/{low_id}",
+            headers={"X-API-Key": CLIENT_KEY},
+            json={"priority": 1},
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            f"/management/tasks/priority/debug.echo/{low_id}",
+            headers=MGMT_HEADERS,
+            json={"priority": 1},
+        ).status_code
+        == 409
+    )

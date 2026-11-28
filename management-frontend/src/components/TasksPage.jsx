@@ -88,6 +88,15 @@ function TasksPage() {
         await load();
     }, [load]);
 
+    const handleChangePriority = useCallback(async (cap, taskId, priority) => {
+        const url = `/management/tasks/priority/${encodeURIComponent(cap)}/${encodeURIComponent(taskId)}`;
+        await apiFetch(url, {
+            method: "POST",
+            body: JSON.stringify({ priority }),
+        });
+        await load();
+    }, [load]);
+
     useEffect(() => { load(); }, [load]);
 
     return (
@@ -122,7 +131,11 @@ function TasksPage() {
             {loading ? (
                 <div className="loader" aria-busy="true">Loading…</div>
             ) : (
-                <TaskDataRenderer data={response ? sortTaskCategories(newOnly ? filterUnassigned(data) : data) : null} onCancel={handleCancel} />
+                <TaskDataRenderer
+                    data={response ? sortTaskCategories(newOnly ? filterUnassigned(data) : data) : null}
+                    onCancel={handleCancel}
+                    onChangePriority={handleChangePriority}
+                />
             )}
         </div>
     );

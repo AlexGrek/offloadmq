@@ -11,6 +11,16 @@ use crate::models::{
     RunnerStat, StorageBucketsResponse, StorageQuotas, TaskSummary, TasksOverview,
 };
 
+pub fn priority_label(priority: u8) -> &'static str {
+    match priority {
+        0 => "low",
+        1 => "regular",
+        2 => "high",
+        3 => "critical",
+        _ => "unknown",
+    }
+}
+
 fn format_bytes(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
     if bytes == 0 {
@@ -874,12 +884,16 @@ pub fn print_tasks_table(
                 .data
                 .as_ref()
                 .map(|d| {
-                    let mut f = vec![];
+                    let mut f: Vec<String> = vec![];
                     if d.urgent {
-                        f.push("urgent");
+                        f.push("urgent".into());
+                    } else if let Some(p) = d.priority
+                        && p != 1
+                    {
+                        f.push(format!("prio:{}", priority_label(p)));
                     }
                     if d.restartable {
-                        f.push("restartable");
+                        f.push("restartable".into());
                     }
                     f.join(",")
                 })
@@ -962,6 +976,14 @@ pub fn print_task_detail(queue: &str, assigned: bool, task: &TaskSummary, agents
         row("Agent", name);
     }
     if let Some(data) = &task.data {
+        let p = data.priority.unwrap_or(1);
+        let priority_text = if data.urgent {
+            format!("{} ({p}) — ignored for urgent tasks", priority_label(p))
+        } else {
+            format!("{} ({p})", priority_label(p))
+        };
+        row("Priority", priority_text);
+
         let mut flags = vec![];
         if data.urgent {
             flags.push("urgent");

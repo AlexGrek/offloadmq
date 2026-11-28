@@ -6,17 +6,24 @@ Auth via :func:`deps.client_auth`. No task subsystem, so:
   (503 when no online agent provides the capability). When an agent *is*
   available the mock cannot execute work, so it returns a terminal
   ``CompletedPartial`` envelope noting that — see README.
-* ``poll`` / ``cancel`` of a non-existent task return 404.
+* ``poll`` / ``cancel`` of a non-existent task return 404; ``priority`` updates
+  tasks injected via ``/testing/*`` and returns 404 when absent.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from pydantic import ValidationError
 
 from .. import deps
 from ..deps import ClientAuth
 from ..errors import AppError
-from ..schemas import ApiKeyRequest, TaskId, TaskSubmissionRequest
+from ..schemas import (
+    ApiKeyRequest,
+    TaskId,
+    TaskPriorityRequest,
+    TaskSubmissionRequest,
+)
 from ..utils import base_capability, time_sortable_uid
 
 router = APIRouter(dependencies=[Depends(deps.client_auth)])
@@ -125,6 +132,38 @@ async def cancel_task(
 ):
     task_id = TaskId(cap=cap, id=id)
     raise AppError.not_found(str(task_id))
+
+
+@router.post("/task/priority/{cap}/{id}")
+async def set_task_priority(
+    cap: str,
+    id: str,
+    request: Request,
+    auth: ClientAuth = Depends(deps.client_auth),
+) -> dict:
+    try:
+        raw = await request.json()
+    except Exception as exc:  # noqa: BLE001
+        raise AppError.bad_request(f"Invalid JSON body: {exc}")
+    if not isinstance(raw, dict):
+        raise AppError.bad_request("Request body must be a JSON object")
+    try:
+        req = TaskPriorityRequest.model_validate(raw)
+    except ValidationError as exc:
+        raise AppError.bad_request(str(exc))
+
+    effective_key = ""
+    if not auth.mgmt_override:
+        effective_key = auth.api_key or req.api_key or ""
+        if not effective_key:
+            raise AppError.authorization("Missing client API key")
+
+    return deps.store.set_task_priority(
+        TaskId(cap=cap, id=id),
+        req.priority,
+        effective_key,
+        auth.mgmt_override,
+    )
 
 
 def _capabilities(auth: ClientAuth, api_key: str, strip_extended: bool) -> list[str]:

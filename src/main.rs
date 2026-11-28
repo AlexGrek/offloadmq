@@ -153,6 +153,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .route("/tasks/list", get(api::mgmt::list_tasks))
                 .route("/tasks/reset", post(api::mgmt::reset_tasks))
                 .route("/tasks/cancel/{cap}/{id}", post(api::mgmt::cancel_task))
+                .route(
+                    "/tasks/priority/{cap}/{id}",
+                    post(api::mgmt::set_task_priority),
+                )
                 .route("/agents/list", get(api::mgmt::list_agents))
                 .route("/agents/reset", post(api::mgmt::reset_agents))
                 .route("/agents/list/online", get(api::mgmt::list_agents_online))
@@ -249,6 +253,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     post(api::client::submit_task_blocking),
                 )
                 .route("/task/cancel/{cap}/{id}", post(api::client::cancel_task))
+                .route(
+                    "/task/priority/{cap}/{id}",
+                    post(api::client::set_task_priority),
+                )
                 .route("/task/watch", get(api::client::watch::task_watch_handler))
                 .route(
                     "/capabilities/online",

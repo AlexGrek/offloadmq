@@ -192,11 +192,13 @@ the original empty mock.
 | `POST /api/task/submit` (urgent) / `POST /api/task/submit_blocking` | `503 Scheduling impossible` if **no online agent** provides the capability; otherwise returns a terminal `{"id": …, "status": "failed", "message": "OffloadMock does not execute tasks"}` |
 | `POST /api/task/poll/{cap}/{id}` | `404 Not found` |
 | `POST /api/task/cancel/{cap}/{id}` | `404 Not found` |
+| `POST /api/task/priority/{cap}/{id}` | Updates `priority` (`0`–`3`) of an unassigned non-urgent injected task (owner or `X-MGMT-API-KEY`); `409` if assigned, `400` if urgent/invalid, `404` if unknown |
 | `GET /api/task/watch` (WebSocket) | Speaks the real protocol (`hello`/`track`/`untrack`/`sync`/`ping` → `ack`/`update`/`pong`) but, matching the empty-state contract above, every tracked task is reported `missing: true` — never a real status |
 | Agent `poll` / `poll_urgent` | First injected task matching the agent's caps, or `null` |
 | Agent `take` / `resolve` / `progress` | Serves injected tasks; `404` if unknown |
 | `GET /management/tasks/list` | Reflects injected tasks split by urgent/regular × assigned/unassigned; supports `status` (`active`/`terminal`/`all`), `limit` (default 200, max 1000) and `since`, and adds a `meta` block (`limit`, `truncated`, `totals`) |
 | `POST /management/tasks/cancel/{cap}/{id}` | Marks an injected task `cancelRequested`; `404` if unknown |
+| `POST /management/tasks/priority/{cap}/{id}` | Updates `priority` (`0`–`3`) of an unassigned non-urgent injected task regardless of owner; `409` if assigned, `400` if urgent/invalid, `404` if unknown |
 
 ---
 
@@ -240,6 +242,7 @@ the original empty mock.
 | POST | `/task/poll/{cap}/{id}` | body `{apiKey}`; `404` |
 | WS | `/task/watch` | `X-API-Key`/`X-MGMT-API-KEY` header (no query-param auth); real wire protocol, tracked tasks always `missing` |
 | POST | `/task/cancel/{cap}/{id}` | body `{apiKey}`; `404` |
+| POST | `/task/priority/{cap}/{id}` | body `{priority, apiKey?}` → `{id, priority, previousPriority, status, message}` |
 | POST | `/capabilities/online` | body `{apiKey}` → base caps (filtered by key) |
 | POST | `/capabilities/list/online_ext` | body `{apiKey}` → raw caps (filtered by key) |
 
@@ -279,6 +282,7 @@ completion for an online model returns a canned reply.
 | GET | `/tasks/list` | injected tasks split `urgent`/`regular` × `assigned`/`unassigned`; query `status`, `limit`, `since`; adds `meta` |
 | POST | `/tasks/reset` | `{result}` (clears the injected queue) |
 | POST | `/tasks/cancel/{cap}/{id}` | marks `cancelRequested` (then `canceled` on agent ack), else `404` |
+| POST | `/tasks/priority/{cap}/{id}` | body `{priority}` (`0`–`3`) → `{id, priority, previousPriority, status, message}` |
 | GET | `/agents/list` | `[Agent]` |
 | GET | `/agents/list/online` | `[Agent]` (online only) |
 | POST | `/agents/reset` | clears all agents |

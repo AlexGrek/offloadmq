@@ -10,12 +10,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import ValidationError
 
 from .. import deps
 from ..config import settings
 from ..errors import AppError
-from ..schemas import CreateApiKeyRequest, TaskId
+from ..schemas import CreateApiKeyRequest, MgmtTaskPriorityRequest, TaskId
 from ..state import ClientApiKey
 from ..utils import iso_z, now_utc
 
@@ -132,6 +133,22 @@ async def cancel_task(cap: str, id: str) -> dict:
     if task is None:
         raise AppError.not_found(str(task_id))
     return {"id": task_id.model_dump(by_alias=True), "status": task.status.value}
+
+
+@router.post("/tasks/priority/{cap}/{id}")
+async def set_task_priority(cap: str, id: str, request: Request) -> dict:
+    try:
+        raw = await request.json()
+    except Exception as exc:  # noqa: BLE001
+        raise AppError.bad_request(f"Invalid JSON body: {exc}")
+    if not isinstance(raw, dict):
+        raise AppError.bad_request("Request body must be a JSON object")
+    try:
+        req = MgmtTaskPriorityRequest.model_validate(raw)
+    except ValidationError as exc:
+        raise AppError.bad_request(str(exc))
+
+    return deps.store.set_task_priority(TaskId(cap=cap, id=id), req.priority, "", True)
 
 
 # ── agents ──────────────────────────────────────────────────────────────────
