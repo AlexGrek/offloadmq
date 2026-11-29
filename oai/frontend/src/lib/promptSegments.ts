@@ -7,6 +7,8 @@
 
 export type SegmentMode = 'sentence' | 'phrase'
 
+export type PromptMixPosition = 'start' | 'middle' | 'end' | 'first-half' | 'second-half'
+
 export type Segment = {
   /** Segment text, including its closing punctuation (`.`, `,` …). */
   text: string
@@ -91,6 +93,41 @@ export function appendSegment(segments: Segment[], mode: SegmentMode, text: stri
   return ENDS_SENTENCE.test(current) || ENDS_PHRASE.test(current)
     ? `${current} ${value}`
     : `${current}, ${value}`
+}
+
+function sentenceRange(count: number, position: PromptMixPosition): [start: number, end: number] {
+  const halfway = Math.ceil(count / 2)
+  switch (position) {
+    case 'start': return [0, 1]
+    case 'middle': return [halfway - 1, halfway]
+    case 'end': return [count - 1, count]
+    case 'first-half': return [0, halfway]
+    case 'second-half': return [Math.min(halfway, count - 1), count]
+  }
+}
+
+/** Alternate sentences in the matching regions, preserving the rest of the current prompt. */
+export function mixPromptSentences(current: string, added: string, position: PromptMixPosition): string {
+  const base = splitSegments(current.trim(), 'sentence')
+  const source = splitSegments(added.trim(), 'sentence')
+  if (base.length === 0 || source.length === 0) return current
+
+  const [start, end] = sentenceRange(base.length, position)
+  const [sourceStart, sourceEnd] = sentenceRange(source.length, position)
+  const baseRegion = base.slice(start, end)
+  const sourceRegion = source.slice(sourceStart, sourceEnd)
+  const mixed = base.slice(0, start)
+  for (let i = 0; i < Math.max(baseRegion.length, sourceRegion.length); i++) {
+    if (i < baseRegion.length) mixed.push(baseRegion[i])
+    if (i < sourceRegion.length) mixed.push(sourceRegion[i])
+  }
+  mixed.push(...base.slice(end))
+
+  return mixed.map(({ text, sep }, index) => {
+    if (index === mixed.length - 1) return text
+    // A newline keeps an unpunctuated segment separate even when it originally ended the prompt.
+    return text + (sep || (ENDS_SENTENCE.test(text) ? ' ' : '\n'))
+  }).join('')
 }
 
 export function countWords(text: string): number {

@@ -9,3 +9,9 @@ export const DEFAULT_TIMEOUT_SETTINGS: ChatTimeoutSettings = {
   maxWaitSecs: 300,
   runtimeSecs: 1200,
 }
+
+export const STUDIO_TIMEOUT_SETTINGS: ChatTimeoutSettings = {
+  timeoutSecs: null,
+  maxWaitSecs: null,
+  runtimeSecs: null,
+}

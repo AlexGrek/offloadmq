@@ -14,7 +14,7 @@ const REPLY_PROMPT = 'A neon fox in a rainy alley, cinematic rim light'
 
 type Captured = {
   createdChats: Record<string, unknown>[]
-  wsChats: { content: string; chat_id: string }[]
+  wsChats: { content: string; chat_id: string; max_wait_secs?: number; timeout_secs?: number; runtime_secs?: number }[]
   recentPrompts: { bucket: string; content: string }[]
   imageJobs: Record<string, unknown>[]
   /** What `GET /api/chats/{id}/messages` returns. */
@@ -56,7 +56,7 @@ async function mockApi(page: Page, reply: (n: number) => string = defaultReply):
         }))
       }
       if (msg.type === 'chat') {
-        captured.wsChats.push({ content: msg.content, chat_id: msg.chat_id })
+        captured.wsChats.push(msg)
         const n = captured.wsChats.length
         ws.send(JSON.stringify({ type: 'task:queued', req_id: msg.req_id, cap: 'llm.artist', id: `t${n}` }))
         if (captured.holdResults) {
@@ -156,7 +156,9 @@ test('Enter adds a newline; Ctrl+Enter sends and creates a prompt_studio session
 
   await input.press('Control+Enter')
   await expect.poll(() => captured.wsChats.length).toBe(1)
-  expect(captured.wsChats[0]).toEqual({ content: 'first line\nsecond line', chat_id: 'studio-1' })
+  expect(captured.wsChats[0]).toMatchObject({ content: 'first line\nsecond line', chat_id: 'studio-1' })
+  expect(captured.wsChats[0]).not.toHaveProperty('max_wait_secs')
+  expect(captured.wsChats[0]).not.toHaveProperty('timeout_secs')
   expect(captured.createdChats[0]).toMatchObject({ kind: 'prompt_studio', last_model: 'llm.artist' })
   expect(String(captured.createdChats[0].system_prompt)).toContain('prompt engineer')
   await expect(input).toHaveValue('')
@@ -199,7 +201,7 @@ test('no first-message preview; session is titled by the example; replies offer 
   await expect(page.getByTestId('prompt-studio-use-as-prompt')).toHaveCount(1)
   await page.getByTestId('prompt-studio-another').click()
   await expect.poll(() => captured.wsChats.length).toBe(2)
-  expect(captured.wsChats[1]).toEqual({ content: 'Good, now create another one', chat_id: 'studio-1' })
+  expect(captured.wsChats[1]).toMatchObject({ content: 'Good, now create another one', chat_id: 'studio-1' })
   await expect(page.getByTestId('prompt-studio-use-as-prompt')).toHaveCount(2)
 
   await page.getByTestId('prompt-studio-use-as-prompt').last().click()
@@ -373,6 +375,56 @@ test('example prompt can be edited in the prompt editor and applied back', async
   await expect(page.getByTestId('prompt-studio-example')).toHaveValue('a red fox at dawn, golden light')
 })
 
+test('mixes matching sentence regions from starred and recent prompts', async ({ page }) => {
+  const [a, b, c, d] = ['A teahouse, in fog.', 'A paper lantern glows.', 'The rain settles.', 'Shot at f/1.8.']
+  const [v, w, x, y, z] = ['A lighthouse, at dusk.', 'Waves crash!', 'A storm rolls in.', 'A gull circles.', 'Long exposure']
+  const original = [a, b, c, d]
+  await mockApi(page)
+  await page.route('**/api/prompts/imggen-prompt/entries?*', route => {
+    const kind = new URL(route.request().url()).searchParams.get('kind')
+    return route.fulfill({
+      json: {
+        items: [{
+          id: kind, kind, content: [v, w, x, y, z].join(' '),
+          created_at: now, last_used_at: now, updated_at: now, preview_version: null,
+        }],
+        next_cursor: null,
+      },
+    })
+  })
+
+  await page.goto('/app/prompt-studio')
+  await page.getByTestId('prompt-studio-example').fill(original.join(' '))
+  await page.getByTestId('prompt-studio-example-edit').click()
+  const segments = page.getByTestId('prompt-editor').locator('[data-segment]')
+  const drawer = page.getByTestId('prompt-library-drawer')
+  const mixes = [
+    { position: 'start', kind: 'starred', expected: [a, v, b, c, d] },
+    { position: 'middle', kind: 'recent', expected: [a, b, x, c, d] },
+    { position: 'end', kind: 'starred', expected: [a, b, c, d, z] },
+    { position: 'first-half', kind: 'recent', expected: [a, v, b, w, x, c, d] },
+    { position: 'second-half', kind: 'starred', expected: [a, b, c, y, d, z] },
+  ]
+  for (const { position, kind, expected } of mixes) {
+    // Mixing is sentence-based even when the display is in phrase mode.
+    await page.getByTestId('prompt-editor-mode-phrase').click()
+    await page.getByTestId('prompt-editor-mix-add').click()
+    await drawer.getByTestId(`prompt-tab-${kind}`).click()
+    await drawer.getByRole('button', { name: /A lighthouse/ }).click()
+    await expect(drawer).toBeHidden()
+    await page.getByTestId('prompt-editor-mix-position').selectOption(position)
+    await page.getByTestId('prompt-editor-mix-apply').click()
+    await page.getByTestId('prompt-editor-mode-sentence').click()
+    await expect(segments).toHaveText(expected)
+    if (position !== 'second-half') {
+      await page.getByTestId('prompt-editor-undo').click()
+      await expect(segments).toHaveText(original)
+    }
+  }
+  await page.getByTestId('prompt-editor-apply').click()
+  await expect(page.getByTestId('prompt-studio-example')).toHaveValue(mixes[4].expected.join(' '))
+})
+
 /** Leave Prompt Studio and come back without a page reload (app state survives). */
 async function leaveAndReturn(page: Page, whileAway?: () => Promise<void>) {
   await page.evaluate(() => {
@@ -442,6 +494,28 @@ test('a reply still running when the page reopens resolves once the DB finalizes
   ]
   await expect(page.getByTestId('messages-area').getByText(REPLY_PROMPT)).toBeVisible({ timeout: 10_000 })
   await expect(thinking(page)).toHaveCount(0)
+})
+
+test('a queued job can be stopped after a full reload', async ({ page }) => {
+  const captured = await mockApi(page)
+  captured.holdResults = true
+  await startSession(page, captured)
+  captured.restMessages = [
+    userRow,
+    { id: 'm2', role: 'assistant', content: '', status: 'pending', model: 'llm.artist', created_at: now,
+      offload_cap: 'llm.artist', offload_task_id: 't1' },
+  ]
+  await page.route('**/api/tasks/cancel/llm.artist/t1', route => route.fulfill({
+    json: { status: 'cancelRequested' },
+  }))
+  await page.reload()
+  await page.getByTestId('chat-item-studio-1').click()
+
+  const cancel = page.getByTestId('chat-cancel-btn')
+  const request = page.waitForRequest('**/api/tasks/cancel/llm.artist/t1')
+  await cancel.click()
+  expect((await request).method()).toBe('POST')
+  await expect(cancel).toBeVisible()
 })
 
 test('a failed reply shows its reason and a Debug button for that task', async ({ page }) => {

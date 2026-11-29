@@ -15,8 +15,8 @@ pub type Chat = chats::Model;
 pub type ChatMessage = chat_messages::Model;
 
 /// What a `chats` row is used for. Both kinds share messages, attachments, the WS
-/// `chat` command and the reconcile worker; they differ only in which page lists
-/// them, their default system prompt and which prompt-library bucket records it.
+/// `chat` command and the reconcile worker, with kind-specific prompts and
+/// timeout policies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatKind {
     /// LLM Chat (`/app/chat`).
@@ -326,17 +326,21 @@ pub async fn finalize_message(
     Ok(res.rows_affected)
 }
 
-/// In-flight assistant replies awaiting reconciliation, oldest first. The
-/// background worker polls each one's offload task and finalizes it.
+/// Page of in-flight replies with their parent chats for reconciliation.
 pub async fn list_pending_assistant_messages(
     db: &DatabaseConnection,
+    after_id: Option<i64>,
     limit: u64,
-) -> Result<Vec<ChatMessage>, AppError> {
-    ChatMessageEntity::find()
+) -> Result<Vec<(ChatMessage, Option<Chat>)>, AppError> {
+    let mut query = ChatMessageEntity::find()
         .filter(chat_messages::Column::Status.eq("pending"))
-        .filter(chat_messages::Column::OffloadTaskId.is_not_null())
-        .order_by_asc(chat_messages::Column::CreatedAt)
+        .filter(chat_messages::Column::OffloadTaskId.is_not_null());
+    if let Some(id) = after_id {
+        query = query.filter(chat_messages::Column::Id.gt(id));
+    }
+    query.order_by_asc(chat_messages::Column::Id)
         .limit(limit)
+        .find_also_related(ChatEntity)
         .all(db)
         .await
         .map_err(AppError::Database)

@@ -69,7 +69,7 @@ pub struct SendMessageRequest {
     pub capability: Option<String>,
     #[serde(default)]
     pub attachment_ids: Vec<String>,
-    /// Queue wait before giving up (seconds); default 5 min.
+    /// Queue wait before giving up (seconds). Defaults to 5 min for interactive chat.
     #[serde(default)]
     pub max_wait_secs: Option<u32>,
 }
@@ -381,8 +381,10 @@ pub async fn send_message(
         cap: turn.task_id.cap.clone(),
         id: turn.task_id.id.clone(),
     };
-    // No socket to stream to: the loop still finalizes the row promptly.
-    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    // Interactive chat still uses the live poll loop's deadline. With no
+    // listener, Studio uses the same worker as a disconnected Studio session.
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    drop(rx);
     crate::services::chat::spawn_poll_loop(&state, turn, String::new(), tx);
     Ok((StatusCode::CREATED, Json(resp)))
 }

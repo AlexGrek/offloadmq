@@ -41,7 +41,7 @@ import { readChatPrompt, rememberChatPrompt } from '../../lib/chat/promptCache'
 import {
   ChatTimeoutDrawer,
 } from './ChatTimeoutDrawer'
-import { DEFAULT_TIMEOUT_SETTINGS, type ChatTimeoutSettings } from '../../lib/chat/timeoutSettings'
+import { DEFAULT_TIMEOUT_SETTINGS, STUDIO_TIMEOUT_SETTINGS, type ChatTimeoutSettings } from '../../lib/chat/timeoutSettings'
 import { ChatSidebar } from './ChatSidebar'
 import { ChatHeader } from './ChatHeader'
 import { ChatTranscript } from './ChatTranscript'
@@ -209,6 +209,7 @@ export function ChatWorkspace({ kind, persona }: { kind: ChatKind; persona?: Per
   const [debugMessageTask, setDebugMessageTask] = useState<{ cap: string; id: string } | null>(null)
   const [timeoutDrawerOpen, setTimeoutDrawerOpen] = useState(false)
   const [chatTimeoutMap, setChatTimeoutMap] = useState<Map<string, ChatTimeoutEntry>>(new Map())
+  const defaultTimeoutSettings = isStudio ? STUDIO_TIMEOUT_SETTINGS : DEFAULT_TIMEOUT_SETTINGS
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([])
   const [attaching, setAttaching] = useState(false)
   const [attachError, setAttachError] = useState<string | null>(null)
@@ -284,11 +285,11 @@ export function ChatWorkspace({ kind, persona }: { kind: ChatKind; persona?: Per
     if (!activeChatId) return
     setChatTimeoutMap((prev: Map<string, ChatTimeoutEntry>) => {
       const next = new Map(prev)
-      const cur: ChatTimeoutEntry = next.get(activeChatId) ?? { ...DEFAULT_TIMEOUT_SETTINGS, timeoutUserSet: false }
+      const cur: ChatTimeoutEntry = next.get(activeChatId) ?? { ...defaultTimeoutSettings, timeoutUserSet: false }
       const updated: ChatTimeoutEntry = { ...cur, [key]: value }
       if (key === 'timeoutSecs') {
         updated.timeoutUserSet = value !== null
-      } else if (!cur.timeoutUserSet) {
+      } else if (!isStudio && !cur.timeoutUserSet) {
         const wait = key === 'maxWaitSecs' ? value : cur.maxWaitSecs
         const runtime = key === 'runtimeSecs' ? value : cur.runtimeSecs
         if (wait !== null && runtime !== null) updated.timeoutSecs = wait + runtime
@@ -969,7 +970,11 @@ export function ChatWorkspace({ kind, persona }: { kind: ChatKind; persona?: Per
   const isGenerating =
     (activeChatTask != null && !activeChatTask.terminal) ||
     messages.some((m: Message) => isMessagePending(m))
-  const canCancelTask = !!(activeChatTask?.cap && activeChatTask?.id)
+  const pendingStudioReply = isStudio ? messages.findLast(isMessagePending) : undefined
+  const cancelTask = isStudio && activeChatTask?.terminal ? undefined : activeChatTask
+  const cancelCap = pendingStudioReply?.offloadCap ?? cancelTask?.cap
+  const cancelId = pendingStudioReply?.offloadTaskId ?? cancelTask?.id
+  const canCancelTask = !!(cancelCap && cancelId)
 
   const lastMsg = messages.at(-1)
   const canRetry =
@@ -991,18 +996,19 @@ export function ChatWorkspace({ kind, persona }: { kind: ChatKind; persona?: Per
     !!activeChatId
 
   const handleCancel = useCallback(async () => {
-    if (!token || !activeChatTask?.cap || !activeChatTask.id) return
-    const { reqId, cap, id } = activeChatTask
+    if (!token || !cancelCap || !cancelId) return
     try {
-      await cancelOffloadTask(token, cap, id)
-      if (activeChatIdRef.current === activeChatTask.chatId) {
-        resolveThinking(reqId, '⚠ Task was canceled', 'failed')
+      await cancelOffloadTask(token, cancelCap, cancelId)
+      // Studio keeps tracking until the job's terminal status is persisted.
+      if (isStudio || !cancelTask) return
+      if (activeChatIdRef.current === cancelTask.chatId) {
+        resolveThinking(cancelTask.reqId, '⚠ Task was canceled', 'failed')
       }
-      finishChatTask(reqId, 'canceled', true)
+      finishChatTask(cancelTask.reqId, 'canceled', true)
     } catch (e) {
       console.error('cancel chat task', e)
     }
-  }, [token, activeChatTask, finishChatTask])
+  }, [token, cancelCap, cancelId, isStudio, cancelTask, finishChatTask])
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -1107,8 +1113,9 @@ export function ChatWorkspace({ kind, persona }: { kind: ChatKind; persona?: Per
         <ChatTimeoutDrawer
           open={timeoutDrawerOpen}
           onClose={() => setTimeoutDrawerOpen(false)}
-          settings={chatTimeoutMap.get(activeChatId ?? '') ?? DEFAULT_TIMEOUT_SETTINGS}
+          settings={chatTimeoutMap.get(activeChatId ?? '') ?? defaultTimeoutSettings}
           onChange={updateChatTimeout}
+          studio={isStudio}
         />
 
         <ChatTranscript

@@ -76,6 +76,13 @@ pure functions in `lib/promptSegments.ts` (`splitSegments`, `replaceSegment`, `r
   selected segment edits it in place (Enter saves, Esc cancels, empty deletes). **Add sentence**
   appends one with the punctuation the mode expects. Deleting a sentence-closing phrase repairs the
   dangling comma (`a, b, c. Next` − `c.` → `a, b. Next`).
+- **Add prompt to mix** opens the Image Generation library on the Starred tab, with Recent also
+  available. Pick Start, Middle, End, First half, or Second half and select **Mix sentences**.
+  The editor alternates sentences from the matching regions of both prompts, starting with the
+  current prompt, and keeps the rest of the current prompt in order. Middle takes the earlier
+  center sentence for an even count, and the first half gets the extra sentence for an odd count.
+  A single-sentence prompt contributes that sentence in any position. The mix is one undo step
+  and uses sentence boundaries in either editor display mode.
 - Keyboard: ←/→ select, Enter edit, Delete/Backspace delete (selection moves on), Esc deselect then
   close, Ctrl/⌘+Z / Shift+Z undo/redo, Ctrl/⌘+Enter generate. **Plain text** mode edits the whole
   prompt in a textarea (one undo step). Reset restores the original prompt.
@@ -95,14 +102,16 @@ new draft session with that example and the default template.
 - Describe Image: **Prompt studio** in the result header (`describe-prompt-studio-open`) — passes
   the description.
 
-## Leaving the page mid-reply
+## Queue and background processing
 
-Results are pushed only to the socket that sent the message, and the socket belongs to the page.
-A reply that finishes while the user is elsewhere leaves its task non-terminal in
-`WorkloadContext`. On load, `staleChatTasks` (`lib/chat/messages.ts`) retires queued tasks whose
-chat has no `pending` reply in the DB, so no "Starting…" bubble flashes over the finished reply.
-A reply still running on return is picked up by the existing stall watchdog / reconnect resync.
-This applies to LLM Chat as well (shared `ChatWorkspace`).
+Studio turns are persisted OffloadMQ jobs. By default they wait for an agent without
+a queue deadline. The execution budget starts at pickup and defaults to 15 minutes.
+Timing settings can set explicit limits for future turns.
+
+The socket reports live progress while the page is open. The background worker
+reconciles pending replies after navigation, disconnection, or an OAI restart.
+Reopening a session restores the reply from history, including Stop while the job
+is pending. Attachment availability is subject to the OffloadMQ bucket TTL.
 
 ## Placeholders
 
@@ -133,7 +142,7 @@ prompt-studio-{generate,edit,use-as-prompt} (replies), prompt-studio-user-{…} 
 prompt-studio-example-{…} (example field), prompt-studio-generate-{dialog,prompt,model,size-WxH,submit},
 prompt-studio-another,
 prompt-editor, prompt-editor-{segment-N,segment-toolbar,segment-edit,segment-delete,segment-input,
-segment-save,add,mode-sentence,mode-phrase,raw,undo,redo,reset,close,size-WxH,model,count,generate,
+segment-save,add,mix-add,mix-position,mix-apply,mode-sentence,mode-phrase,raw,undo,redo,reset,close,size-WxH,model,count,generate,
 notice,use,copy,apply,stats},
 imggen-prompt-studio-open, describe-prompt-studio-open
 (+ shared chat ids: chat-input, send-btn, new-chat-btn, chat-item-{id}, …)

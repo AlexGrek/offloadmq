@@ -11,6 +11,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::db;
 use crate::db::chats as db_chats;
+use crate::db::chats::ChatKind;
 use crate::db::llm_capabilities;
 use crate::error::{AppError, ResultExt};
 use crate::offload::{task_status, ChatMessage, LlmCapabilityInfo, OffloadClient, TaskId};
@@ -31,31 +32,45 @@ const DEFAULT_RUNTIME_SECS: u32 = 15 * 60;              // 15 min
 struct ResolvedTimeouts {
     /// Explicit overall timeout from the client; forwarded to OffloadMQ as-is.
     timeout_secs: Option<u32>,
-    max_wait_secs: u32,
+    max_wait_secs: Option<u32>,
     runtime_secs: u32,
-    /// How long the live poll loop keeps polling before giving up.
-    deadline_secs: u64,
+    /// Local deadline for interactive chat. Studio relies on OffloadMQ limits.
+    deadline_secs: Option<u64>,
 }
 
-/// Apply per-chat defaults when the user left a field unset, then derive the poll
-/// deadline: the explicit `timeout_secs` if given, else queue wait + runtime.
+/// Interactive chat supplies a queue limit and a local deadline. Studio uses
+/// OffloadMQ's task status and has no queue limit unless explicitly requested.
 fn resolve_timeouts(
+    kind: ChatKind,
     model_online: bool,
     timeout_secs: Option<u32>,
     max_wait_secs: Option<u32>,
     runtime_secs: Option<u32>,
 ) -> ResolvedTimeouts {
+    let runtime_secs = runtime_secs.unwrap_or(DEFAULT_RUNTIME_SECS);
+    if kind == ChatKind::PromptStudio {
+        return ResolvedTimeouts {
+            timeout_secs,
+            max_wait_secs,
+            runtime_secs,
+            deadline_secs: None,
+        };
+    }
     let max_wait_secs = max_wait_secs.unwrap_or(if model_online {
         DEFAULT_MAX_WAIT_SECS_ONLINE
     } else {
         DEFAULT_MAX_WAIT_SECS_OFFLINE
     });
-    let runtime_secs = runtime_secs.unwrap_or(DEFAULT_RUNTIME_SECS);
     let deadline_secs = timeout_secs
         .map(u64::from)
         .unwrap_or(u64::from(max_wait_secs) + u64::from(runtime_secs));
 
-    ResolvedTimeouts { timeout_secs, max_wait_secs, runtime_secs, deadline_secs }
+    ResolvedTimeouts {
+        timeout_secs,
+        max_wait_secs: Some(max_wait_secs),
+        runtime_secs,
+        deadline_secs: Some(deadline_secs),
+    }
 }
 
 /// Everything the poll loop needs to persist the assistant reply and address
@@ -186,7 +201,7 @@ pub struct SubmittedTurn {
     pub capability: String,
     pub task_id: TaskId,
     client: OffloadClient,
-    deadline_secs: u64,
+    deadline_secs: Option<u64>,
 }
 
 /// Starts the live poll loop for a submitted turn. It finalizes the assistant row
@@ -198,6 +213,10 @@ pub fn spawn_poll_loop(
     req_id: String,
     tx: UnboundedSender<ServerEvent>,
 ) {
+    // A Studio turn with no observer is reconciled by the chat worker.
+    if turn.deadline_secs.is_none() && tx.is_closed() {
+        return;
+    }
     let ctx = PollContext {
         req_id,
         cap: turn.task_id.cap.clone(),
@@ -211,7 +230,7 @@ pub fn spawn_poll_loop(
         turn.client,
         tx,
         state.clone(),
-        Some(turn.deadline_secs),
+        turn.deadline_secs,
     ));
 }
 
@@ -351,14 +370,14 @@ pub async fn submit_turn(
         "submitting chat task with full history"
     );
 
-    let limits = resolve_timeouts(model_online, timeout_secs, max_wait_secs, runtime_secs);
+    let limits = resolve_timeouts(kind, model_online, timeout_secs, max_wait_secs, runtime_secs);
     let client = offload_factory::chat_client(state).await?;
     let task_id = client
         .submit_chat(
             &capability,
             messages,
             limits.timeout_secs,
-            Some(limits.max_wait_secs),
+            limits.max_wait_secs,
             Some(limits.runtime_secs),
             file_bucket.as_deref(),
         )
@@ -411,6 +430,7 @@ async fn poll_loop(
             tokio::select! {
                 _ = tokio::time::sleep(POLL_INTERVAL) => {}
                 _ = events.recv() => {}
+                _ = tx.closed(), if deadline_secs.is_none() => return,
             }
         }
         first = false;
@@ -425,6 +445,15 @@ async fn poll_loop(
 
         let resp = match client.poll_task(&task_id).await {
             Ok(r) => r,
+            Err(e) if deadline_secs.is_none() => {
+                if let Some(reason) = task_status::offload_task_missing_message(&e) {
+                    finish_failure(&state, &tx, &ctx, reason, None).await;
+                    return;
+                }
+                // The persisted reply remains pending while MQ is unreachable.
+                tracing::debug!(chat_id = ctx.chat_id, "studio task poll: {e}");
+                continue;
+            }
             Err(e) => {
                 let _ = tx.send(ServerEvent::Error {
                     req_id: Some(ctx.req_id.clone()),
@@ -452,9 +481,6 @@ async fn poll_loop(
             "cancelRequested" => {
                 client.cancel_task(&task_id).await.log_warn("cancel chat task");
                 let stream_log = progress_stream_text(&resp);
-                // Ignore send errors: if the WS is gone we keep polling so the
-                // reply is still persisted (the background worker is the backstop
-                // only for a pod restart, not a mere disconnect).
                 let _ = tx.send(ServerEvent::TaskProgress {
                     req_id: ctx.req_id.clone(),
                     cap: ctx.cap.clone(),
@@ -528,8 +554,7 @@ async fn finish_failure(
 
 // ── Background reconciliation (stateless / restart-safe) ─────────────────────
 
-/// Pending assistant replies older than this with no terminal offload result are
-/// failed as timed out. Generous vs. the live loop so a slow task still lands.
+/// Age limit for interactive replies with no terminal offload result.
 const RECONCILE_DEADLINE_SECS: i64 = 900; // 15 min
 
 /// Worker pass: reconcile every in-flight (`status="pending"`) assistant reply by
@@ -539,14 +564,25 @@ pub async fn run_background_reconcile_pass(
     state: &AppState,
     batch_size: u64,
 ) -> Result<(), AppError> {
-    let pending = db_chats::list_pending_assistant_messages(&state.db, batch_size).await?;
+    let mut after_id = None;
+    let mut pending = db_chats::list_pending_assistant_messages(&state.db, after_id, batch_size).await?;
     if pending.is_empty() {
         return Ok(());
     }
     let client = offload_factory::chat_client(state).await?;
-    for msg in pending {
-        if let Err(e) = reconcile_pending_message(state, &client, &msg).await {
-            tracing::warn!(message_id = msg.id, "chat reconcile pass: {e}");
+    loop {
+        for (msg, chat) in pending {
+            after_id = Some(msg.id);
+            let Some(chat) = chat else { continue };
+            let kind = ChatKind::from_stored(&chat.kind);
+            if let Err(e) = reconcile_pending_message(state, &client, &msg, kind).await {
+                tracing::warn!(message_id = msg.id, "chat reconcile pass: {e}");
+            }
+        }
+        // Long-lived queued turns must not block later replies from being reconciled.
+        pending = db_chats::list_pending_assistant_messages(&state.db, after_id, batch_size).await?;
+        if pending.is_empty() {
+            break;
         }
     }
     Ok(())
@@ -560,7 +596,7 @@ pub async fn get_message_reconciled(
     chat_id: i64,
     message_id: i64,
 ) -> Result<db_chats::ChatMessage, AppError> {
-    db_chats::get_chat(&state.db, chat_id, user_id)
+    let chat = db_chats::get_chat(&state.db, chat_id, user_id)
         .await?
         .ok_or(AppError::NotFound)?;
     let msg = db_chats::get_message(&state.db, chat_id, message_id)
@@ -570,7 +606,7 @@ pub async fn get_message_reconciled(
         return Ok(msg);
     }
     let client = offload_factory::chat_client(state).await?;
-    if let Err(e) = reconcile_pending_message(state, &client, &msg).await {
+    if let Err(e) = reconcile_pending_message(state, &client, &msg, ChatKind::from_stored(&chat.kind)).await {
         tracing::debug!(message_id, "chat message poll: {e}");
     }
     db_chats::get_message(&state.db, chat_id, message_id)
@@ -582,28 +618,26 @@ async fn reconcile_pending_message(
     state: &AppState,
     client: &OffloadClient,
     msg: &db_chats::ChatMessage,
+    kind: ChatKind,
 ) -> Result<(), AppError> {
     let (cap, id) = match (msg.offload_cap.clone(), msg.offload_task_id.clone()) {
         (Some(cap), Some(id)) => (cap, id),
         _ => return Ok(()),
     };
     let task_id = TaskId { cap, id };
-    let aged_out =
-        chrono::Utc::now().fixed_offset() - msg.created_at > chrono::Duration::seconds(RECONCILE_DEADLINE_SECS);
+    let aged_out = kind != ChatKind::PromptStudio
+        && chrono::Utc::now().fixed_offset() - msg.created_at > chrono::Duration::seconds(RECONCILE_DEADLINE_SECS);
 
     let resp = match client.poll_task(&task_id).await {
         Ok(r) => r,
         Err(e) => {
-            // Task likely gone (e.g. urgent TTL expired) — fail it once it's old.
-            if aged_out {
-                db_chats::finalize_message(
-                    &state.db,
-                    msg.id,
-                    "Task timed out waiting for result",
-                    "failed",
-                )
-                .await
-                .log_warn("fail aged-out chat reply");
+            let failure = if kind == ChatKind::PromptStudio {
+                task_status::offload_task_missing_message(&e)
+            } else {
+                aged_out.then(|| "Task timed out waiting for result".to_string())
+            };
+            if let Some(reason) = failure {
+                db_chats::finalize_message(&state.db, msg.id, &reason, "failed").await?;
                 state.watch.untrack(&task_id.cap, &task_id.id).await;
             }
             return Err(e);
@@ -712,36 +746,60 @@ fn progress_stream_text(resp: &crate::offload::PollResponse) -> Option<String> {
 mod tests {
     #[test]
     fn resolve_timeouts_online_defaults_to_short_queue_wait_plus_runtime() {
-        let t = resolve_timeouts(true, None, None, None);
+        let t = resolve_timeouts(ChatKind::Chat, true, None, None, None);
         assert_eq!(t, ResolvedTimeouts {
             timeout_secs: None,
-            max_wait_secs: 5 * 60,
+            max_wait_secs: Some(5 * 60),
             runtime_secs: 15 * 60,
-            deadline_secs: 20 * 60,
+            deadline_secs: Some(20 * 60),
         });
     }
 
     #[test]
     fn resolve_timeouts_offline_model_waits_a_day_for_it_to_return() {
-        let t = resolve_timeouts(false, None, None, None);
-        assert_eq!(t.max_wait_secs, 24 * 3600);
-        assert_eq!(t.deadline_secs, 24 * 3600 + 15 * 60);
+        let t = resolve_timeouts(ChatKind::Chat, false, None, None, None);
+        assert_eq!(t.max_wait_secs, Some(24 * 3600));
+        assert_eq!(t.deadline_secs, Some(24 * 3600 + 15 * 60));
     }
 
     #[test]
     fn resolve_timeouts_explicit_values_win() {
-        let t = resolve_timeouts(true, None, Some(30), Some(60));
-        assert_eq!((t.max_wait_secs, t.runtime_secs, t.deadline_secs), (30, 60, 90));
+        let t = resolve_timeouts(ChatKind::Chat, true, None, Some(30), Some(60));
+        assert_eq!((t.max_wait_secs, t.runtime_secs, t.deadline_secs), (Some(30), 60, Some(90)));
 
         // An explicit overall timeout overrides the derived deadline and is forwarded.
-        let t = resolve_timeouts(true, Some(45), Some(30), Some(60));
-        assert_eq!((t.timeout_secs, t.deadline_secs), (Some(45), 45));
+        let t = resolve_timeouts(ChatKind::Chat, true, Some(45), Some(30), Some(60));
+        assert_eq!((t.timeout_secs, t.deadline_secs), (Some(45), Some(45)));
     }
 
     #[test]
     fn resolve_timeouts_cannot_overflow_with_max_u32_inputs() {
-        let t = resolve_timeouts(true, None, Some(u32::MAX), Some(u32::MAX));
-        assert_eq!(t.deadline_secs, 2 * u64::from(u32::MAX));
+        let t = resolve_timeouts(ChatKind::Chat, true, None, Some(u32::MAX), Some(u32::MAX));
+        assert_eq!(t.deadline_secs, Some(2 * u64::from(u32::MAX)));
+    }
+
+    #[test]
+    fn studio_has_no_queue_or_overall_limit_by_default() {
+        for model_online in [true, false] {
+            assert_eq!(
+                resolve_timeouts(ChatKind::PromptStudio, model_online, None, None, None),
+                ResolvedTimeouts {
+                    timeout_secs: None,
+                    max_wait_secs: None,
+                    runtime_secs: 15 * 60,
+                    deadline_secs: None,
+                },
+            );
+        }
+        assert_eq!(
+            resolve_timeouts(ChatKind::PromptStudio, true, Some(45), Some(30), Some(60)),
+            ResolvedTimeouts {
+                timeout_secs: Some(45),
+                max_wait_secs: Some(30),
+                runtime_secs: 60,
+                deadline_secs: None,
+            },
+        );
     }
 
     use super::*;

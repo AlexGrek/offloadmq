@@ -50,9 +50,10 @@ interface Props {
   onClose: () => void
   settings: ChatTimeoutSettings
   onChange: (key: keyof ChatTimeoutSettings, value: number | null) => void
+  studio?: boolean
 }
 
-export function ChatTimeoutDrawer({ open, onClose, settings, onChange }: Props) {
+export function ChatTimeoutDrawer({ open, onClose, settings, onChange, studio }: Props) {
   return (
     <AnimatePresence>
       {open && (
@@ -89,12 +90,14 @@ export function ChatTimeoutDrawer({ open, onClose, settings, onChange }: Props) 
 
             <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-6">
               <p className="text-xs text-muted-foreground">
-                Per-task timeout controls sent to OffloadMQ with each chat message in this chat.
-                Leave fields empty to use defaults.
+                {studio
+                  ? 'Studio jobs wait for an agent by default. Set a limit here if you want a job to expire while queued.'
+                  : 'Per-task timeout controls sent to OffloadMQ with each chat message. Leave fields empty to use defaults.'}
               </p>
 
               {TIMEOUT_DEFS.map(def => {
                 const value = settings[def.key]
+                const studioRuntime = studio && def.key === 'runtimeSecs'
                 return (
                   <div key={def.key} className="space-y-2">
                     <div>
@@ -104,14 +107,16 @@ export function ChatTimeoutDrawer({ open, onClose, settings, onChange }: Props) 
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground leading-relaxed">
-                      {def.description}
+                      {studioRuntime
+                        ? 'Maximum seconds the agent may spend executing the task after pickup. Leave empty for the 900-second default.'
+                        : def.description}
                     </p>
                     <div className="flex items-center gap-2">
                       <input
                         type="number"
                         min={1}
                         value={value ?? ''}
-                        placeholder={def.placeholder}
+                        placeholder={studioRuntime ? '900' : def.placeholder}
                         onChange={e => {
                           const raw = e.target.value
                           onChange(def.key, raw === '' ? null : Math.max(1, parseInt(raw, 10)))
