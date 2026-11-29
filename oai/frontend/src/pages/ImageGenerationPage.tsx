@@ -2114,7 +2114,7 @@ export default function ImageGenerationPage() {
                       data-testid="imggen-prompt-studio-open"
                     >
                       <Feather className="mr-1 size-3.5" />
-                      Prompt studio
+                      PS
                     </Button>
                   </div>
                 </div>
@@ -2936,7 +2936,7 @@ export default function ImageGenerationPage() {
                     data-testid="imggen-job-prompt-studio-open"
                   >
                     <Feather className="mr-1 size-3.5" />
-                    Prompt studio
+                    PS
                   </Button>
                 </div>
                 <p className="whitespace-pre-wrap text-sm text-foreground">{selectedJob.prompt.trim() || '—'}</p>
