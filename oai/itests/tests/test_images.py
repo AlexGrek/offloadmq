@@ -113,6 +113,61 @@ class TestRetryImageJob:
         assert r.status_code == 404
 
 
+class TestSetImageJobPriority:
+    def test_no_token_returns_401(self, fresh_client: httpx.Client):
+        r = fresh_client.post(
+            f"/api/images/jobs/{MISSING_ID}/priority",
+            json={"high_priority": True},
+        )
+        assert r.status_code == 401
+
+    def test_invalid_token_returns_401(self, client: httpx.Client):
+        r = client.post(
+            f"/api/images/jobs/{MISSING_ID}/priority",
+            headers=GARBAGE_TOKEN,
+            json={"high_priority": True},
+        )
+        assert r.status_code == 401
+
+    def test_invalid_id_returns_400(self, client: httpx.Client, session_headers: dict):
+        r = client.post(
+            f"/api/images/jobs/{INVALID_ID}/priority",
+            headers=session_headers,
+            json={"high_priority": True},
+        )
+        assert r.status_code == 400
+        _assert_error_shape(r)
+
+    def test_missing_priority_fields_returns_400(self, client: httpx.Client, session_headers: dict):
+        r = client.post(
+            f"/api/images/jobs/{MISSING_ID}/priority",
+            headers=session_headers,
+            json={},
+        )
+        assert r.status_code == 400
+        _assert_error_shape(r)
+
+    def test_high_priority_is_admin_only(self, client: httpx.Client, new_user: dict):
+        for body in ({"high_priority": True}, {"priority": "high"}):
+            r = client.post(
+                f"/api/images/jobs/{MISSING_ID}/priority",
+                headers=new_user["headers"],
+                json=body,
+            )
+            assert r.status_code == 403
+            _assert_error_shape(r)
+
+    def test_remove_high_priority_is_not_admin_gated(self, client: httpx.Client, new_user: dict):
+        for body in ({"high_priority": False}, {"priority": "normal"}):
+            r = client.post(
+                f"/api/images/jobs/{MISSING_ID}/priority",
+                headers=new_user["headers"],
+                json=body,
+            )
+            assert r.status_code == 404
+            _assert_error_shape(r)
+
+
 class TestPollImageJob:
     """poll runs `storage::operator` before the DB lookup, so its not-found status is
     storage-config dependent — only auth + id parsing are asserted."""

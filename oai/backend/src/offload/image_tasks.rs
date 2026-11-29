@@ -22,6 +22,16 @@ pub struct OffloadTaskId {
     pub id: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetTaskPriorityResponse {
+    pub id: OffloadTaskId,
+    pub priority: i32,
+    pub previous_priority: i32,
+    pub status: String,
+    pub message: String,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct OffloadPollResponse {
     pub status: String,
@@ -61,7 +71,10 @@ impl OffloadImageClient {
         rm_after_task: bool,
     ) -> Result<CreateBucketResponse, AppError> {
         let url = if rm_after_task {
-            format!("{}/api/storage/bucket/create?rm_after_task=true", self.base_url)
+            format!(
+                "{}/api/storage/bucket/create?rm_after_task=true",
+                self.base_url
+            )
         } else {
             format!("{}/api/storage/bucket/create", self.base_url)
         };
@@ -138,7 +151,9 @@ impl OffloadImageClient {
             .map_err(|e| AppError::ExternalService(e.to_string()))?;
         if !resp.status().is_success() {
             let text = resp.text().await.unwrap_or_default();
-            return Err(AppError::ExternalService(format!("download failed: {text}")));
+            return Err(AppError::ExternalService(format!(
+                "download failed: {text}"
+            )));
         }
         let content_type = resp
             .headers()
@@ -225,8 +240,10 @@ impl OffloadImageClient {
             let text = resp.text().await.unwrap_or_default();
             return Err(AppError::ExternalService(format!("submit failed: {text}")));
         }
-        let val: serde_json::Value =
-            resp.json().await.map_err(|e| AppError::ExternalService(e.to_string()))?;
+        let val: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| AppError::ExternalService(e.to_string()))?;
         let cap = val["id"]["cap"]
             .as_str()
             .ok_or_else(|| AppError::ExternalService("missing id.cap".into()))?
@@ -277,6 +294,87 @@ impl OffloadImageClient {
         )
         .await
     }
+
+    /// Update the queue priority of an unassigned OffloadMQ task
+    /// (`POST /api/task/priority/{cap}/{id}`).
+    pub async fn set_task_priority(
+        &self,
+        task_id: &OffloadTaskId,
+        priority: ImageTaskPriority,
+    ) -> Result<SetTaskPriorityResponse, AppError> {
+        let cap_encoded = urlencoding::encode(&task_id.cap);
+        let url = format!(
+            "{}/api/task/priority/{}/{}",
+            self.base_url, cap_encoded, task_id.id
+        );
+        let body = serde_json::json!({
+            "apiKey": self.api_key,
+            "priority": priority.wire_value(),
+        });
+        let resp = self
+            .http
+            .post(&url)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| AppError::ExternalService(e.to_string()))?;
+        if resp.status().is_success() {
+            return resp
+                .json()
+                .await
+                .map_err(|e| AppError::ExternalService(e.to_string()));
+        }
+        let status = resp.status().as_u16();
+        let text = resp.text().await.unwrap_or_default();
+        match status {
+            409 => Err(AppError::Conflict(extract_offload_error_message(
+                &text,
+                "Task has already been assigned and its priority can no longer be changed",
+            ))),
+            404 | 410 => Err(AppError::Conflict(extract_offload_error_message(
+                &text,
+                "OffloadMQ task is no longer in the queue",
+            ))),
+            400 => Err(AppError::BadRequest(extract_offload_error_message(
+                &text,
+                "Invalid task priority request",
+            ))),
+            _ => Err(AppError::ExternalService(format!(
+                "set priority failed (HTTP {status}): {text}"
+            ))),
+        }
+    }
+}
+
+fn extract_offload_error_message(raw: &str, fallback: &str) -> String {
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) {
+        if let Some(m) = v
+            .get("error")
+            .and_then(|e| {
+                e.get("message")
+                    .and_then(|m| m.as_str())
+                    .or_else(|| e.as_str())
+            })
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return m.to_string();
+        }
+        if let Some(m) = v
+            .get("message")
+            .and_then(|m| m.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return m.to_string();
+        }
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed.chars().take(240).collect()
+    }
 }
 
 /// User-selectable image queue priority. High remains admin-only in services.
@@ -315,7 +413,10 @@ fn img_task_body(
     // The agent uses runtimeSecs as its ComfyUI completion-wait budget.
     // Video generation is far slower than still images, so give video
     // workflows a 3-hour budget by default; images keep a 2-hour budget.
-    let workflow = payload.get("workflow").and_then(|w| w.as_str()).unwrap_or("");
+    let workflow = payload
+        .get("workflow")
+        .and_then(|w| w.as_str())
+        .unwrap_or("");
     let is_video = matches!(workflow, "txt2video" | "img2video");
     let runtime_secs: u64 = if is_video { 3 * 3600 } else { 2 * 3600 };
     let mut body = serde_json::json!({
@@ -392,5 +493,100 @@ mod tests {
     #[test]
     fn high_priority_sends_offloadmq_priority_two() {
         assert_eq!(body(true)["priority"], 2);
+    }
+
+    #[tokio::test]
+    async fn set_task_priority_sends_wire_value_and_maps_conflicts() {
+        use axum::{Json, Router, extract::Path, http::StatusCode, routing::post};
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let app = Router::new().route(
+            "/api/task/priority/{cap}/{id}",
+            post(
+                move |Path((cap, id)): Path<(String, String)>,
+                      Json(body): Json<serde_json::Value>| {
+                    let tx = tx.clone();
+                    async move {
+                        tx.send((cap.clone(), id.clone(), body.clone())).unwrap();
+                        if id == "assigned-1" {
+                            return (
+                                StatusCode::CONFLICT,
+                                Json(serde_json::json!({
+                                    "error": {
+                                        "type": "conflict",
+                                        "message": "Task is already assigned"
+                                    }
+                                })),
+                            );
+                        }
+                        (
+                            StatusCode::OK,
+                            Json(serde_json::json!({
+                                "id": { "cap": cap, "id": id },
+                                "priority": body["priority"],
+                                "previousPriority": 1,
+                                "status": "queued",
+                                "message": "Priority updated"
+                            })),
+                        )
+                    }
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = OffloadImageClient::new(
+            Client::new(),
+            format!("http://{addr}"),
+            "client-key".into(),
+            TaskWatch::for_test(),
+        );
+
+        let ok = client
+            .set_task_priority(
+                &OffloadTaskId {
+                    cap: "imggen.qwen:latest".into(),
+                    id: "queued-1".into(),
+                },
+                ImageTaskPriority::High,
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok.priority, 2);
+        assert_eq!(ok.previous_priority, 1);
+        let (cap, id, sent) = rx.recv().await.unwrap();
+        assert_eq!(cap, "imggen.qwen:latest");
+        assert_eq!(id, "queued-1");
+        assert_eq!(sent["apiKey"], "client-key");
+        assert_eq!(sent["priority"], 2);
+
+        let demoted = client
+            .set_task_priority(
+                &OffloadTaskId {
+                    cap: "imggen.qwen:latest".into(),
+                    id: "queued-1".into(),
+                },
+                ImageTaskPriority::Normal,
+            )
+            .await
+            .unwrap();
+        assert_eq!(demoted.priority, 1);
+        let (_, _, sent_demote) = rx.recv().await.unwrap();
+        assert_eq!(sent_demote["priority"], 1);
+
+        let err = client
+            .set_task_priority(
+                &OffloadTaskId {
+                    cap: "imggen.qwen:latest".into(),
+                    id: "assigned-1".into(),
+                },
+                ImageTaskPriority::High,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(&err, AppError::Conflict(m) if m == "Task is already assigned"));
+
+        server.abort();
     }
 }

@@ -1,5 +1,5 @@
-//! Polling, cancelling and reconciling image jobs against OffloadMQ, including the
-//! two-task external-resize promotion and the background worker pass.
+//! Polling, cancelling, reprioritizing and reconciling image jobs against OffloadMQ,
+//! including the two-task external-resize promotion and the background worker pass.
 
 use super::*;
 
@@ -21,15 +21,134 @@ pub struct PolledJob {
     pub execution_seconds: Option<f64>,
 }
 
-pub async fn cancel_job(state: &AppState, user_id: i64, job_id: i64) -> Result<CancelJobOutcome, AppError> {
+/// True while a job's OffloadMQ task has been submitted and is still waiting in
+/// the unassigned queue (before any agent takes it).
+pub fn is_queued_unassigned_status(status: &str) -> bool {
+    matches!(status, "submitted" | "pending" | "queued")
+}
+
+fn apply_priority_to_pipeline_params(
+    params: &mut ImagePipelineParams,
+    priority: crate::offload::image_tasks::ImageTaskPriority,
+) {
+    params.high_priority = priority == crate::offload::image_tasks::ImageTaskPriority::High;
+    params.priority = priority;
+}
+
+fn rewrite_submit_payload_priority(
+    raw: &str,
+    priority: crate::offload::image_tasks::ImageTaskPriority,
+) -> Option<String> {
+    let mut val: Value = serde_json::from_str(raw).ok()?;
+    let obj = val.as_object_mut()?;
+    if priority == crate::offload::image_tasks::ImageTaskPriority::Normal {
+        obj.remove("priority");
+    } else {
+        obj.insert(
+            "priority".to_string(),
+            serde_json::json!(priority.wire_value()),
+        );
+    }
+    serde_json::to_string(&val).ok()
+}
+
+/// Change the OffloadMQ priority of a queued (unassigned) image generation job,
+/// updating both the upstream task and the stored `pipeline_params_json` so
+/// subsequent stages (post-resize generation, post-generation upscale) and UI
+/// snapshots reflect the new priority.
+pub async fn set_job_priority(
+    state: &AppState,
+    user_id: i64,
+    job_id: i64,
+    priority: crate::offload::image_tasks::ImageTaskPriority,
+) -> Result<JobDetail, AppError> {
+    if priority == crate::offload::image_tasks::ImageTaskPriority::High
+        && !is_admin(state, user_id).await?
+    {
+        return Err(AppError::Forbidden);
+    }
+    let job = image_generation::get_job(&state.db, job_id, user_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if !is_queued_unassigned_status(&job.status) {
+        return Err(AppError::Conflict(format!(
+            "priority can only be changed while the job is queued (status={})",
+            job.status
+        )));
+    }
+    let task = image_generation::get_offload_task_by_job(&state.db, job.id)
+        .await?
+        .ok_or_else(|| AppError::Conflict("job has no queued OffloadMQ task".into()))?;
+    if task.started_at.is_some()
+        || task
+            .last_poll_status
+            .as_deref()
+            .is_some_and(|s| !is_queued_unassigned_status(s))
+    {
+        return Err(AppError::Conflict(
+            "task has already been picked up by an agent".into(),
+        ));
+    }
+
+    let client = offload_factory::image_client(state).await?;
+    let resp = client
+        .set_task_priority(
+            &OffloadTaskId {
+                cap: task.offload_cap.clone(),
+                id: task.offload_task_id.clone(),
+            },
+            priority,
+        )
+        .await?;
+
+    let mut params = pipeline_params_for_job(&job);
+    apply_priority_to_pipeline_params(&mut params, priority);
+    let params_json = params
+        .to_json()
+        .map_err(|e| AppError::Internal(format!("pipeline params json: {e}")))?;
+    image_generation::update_job_pipeline_params(&state.db, job.id, &params_json).await?;
+
+    if let Some(updated_submit) = rewrite_submit_payload_priority(&task.submit_payload, priority) {
+        image_generation::update_offload_task_submit_payload(&state.db, task.id, &updated_submit)
+            .await
+            .log_warn("update offload task submit_payload priority");
+    }
+
+    record_event(
+        state,
+        job.id,
+        "offload.priority",
+        "ok",
+        Some(&format!(
+            "cap={} id={} priority={}->{}",
+            resp.id.cap, resp.id.id, resp.previous_priority, resp.priority
+        )),
+    )
+    .await?;
+
+    user_job_detail(state, job.id, user_id).await
+}
+
+pub async fn cancel_job(
+    state: &AppState,
+    user_id: i64,
+    job_id: i64,
+) -> Result<CancelJobOutcome, AppError> {
     let job = image_generation::get_job(&state.db, job_id, user_id)
         .await?
         .ok_or(AppError::NotFound)?;
     // Promotion and cancellation must agree on which stage owns the job.
     let _promotion_lock = if pipeline_params_for_job(&job).upscale.is_some() {
-        Some(image_generation::try_lock_output_download(&state.db, job.id).await?
-            .ok_or_else(|| AppError::BadRequest("job is advancing stages; retry cancellation".into()))?)
-    } else { None };
+        Some(
+            image_generation::try_lock_output_download(&state.db, job.id)
+                .await?
+                .ok_or_else(|| {
+                    AppError::BadRequest("job is advancing stages; retry cancellation".into())
+                })?,
+        )
+    } else {
+        None
+    };
     if is_terminal(&job.status) {
         return Err(AppError::BadRequest(format!(
             "job is already in terminal state: {}",
@@ -211,7 +330,11 @@ pub async fn run_background_reconcile_pass(
     Ok(())
 }
 
-pub(super) async fn mark_poll_unreachable(state: &AppState, job_id: i64, reason: &str) -> Result<(), AppError> {
+pub(super) async fn mark_poll_unreachable(
+    state: &AppState,
+    job_id: i64,
+    reason: &str,
+) -> Result<(), AppError> {
     image_generation::update_job_status(&state.db, job_id, "failed", Some(reason)).await?;
     if let Some(task) = image_generation::get_offload_task_by_job(&state.db, job_id).await? {
         image_generation::mark_offload_task_finished(&state.db, task.id).await?;
@@ -247,9 +370,12 @@ fn is_poll_transition(previous_status: Option<&str>, polled_status: &str) -> boo
 }
 
 pub(super) fn poll_summary(poll: &OffloadPollResponse) -> String {
-    format!("status={} stage={}", poll.status, poll.stage.clone().unwrap_or_default())
+    format!(
+        "status={} stage={}",
+        poll.status,
+        poll.stage.clone().unwrap_or_default()
+    )
 }
-
 
 pub(super) fn offload_progress_meta(task: &image_generation::ImageOffloadTask) -> OffloadTiming {
     let queued_seconds = task
@@ -287,12 +413,14 @@ pub(super) async fn poll_and_persist(
     // lock is routine, not an error: whoever holds it is already persisting a
     // fresh snapshot, and the next poll picks up the rest. Failing here would
     // surface as a hard poll error and kill clients that stop on the first one.
-    let Some(_lock) = image_generation::try_lock_output_download(&state.db, task.job_id).await? else {
+    let Some(_lock) = image_generation::try_lock_output_download(&state.db, task.job_id).await?
+    else {
         return Ok(poll);
     };
     let current = image_generation::get_offload_task_by_job(&state.db, task.job_id).await?;
-    if current.as_ref().is_some_and(|c| c.offload_task_id != task.offload_task_id
-        || c.offload_cap != task.offload_cap) {
+    if current.as_ref().is_some_and(|c| {
+        c.offload_task_id != task.offload_task_id || c.offload_cap != task.offload_cap
+    }) {
         return Ok(poll);
     }
 
@@ -349,8 +477,9 @@ pub(super) async fn apply_poll_outcome_to_job(
 ) -> Result<(), AppError> {
     // A slow poll may belong to generation after another poll promoted it.
     let current = image_generation::get_offload_task_by_job(&state.db, job.id).await?;
-    if current.as_ref().is_some_and(|c| c.offload_task_id != task.offload_task_id
-        || c.offload_cap != task.offload_cap) {
+    if current.as_ref().is_some_and(|c| {
+        c.offload_task_id != task.offload_task_id || c.offload_cap != task.offload_cap
+    }) {
         return Ok(());
     }
     match poll.status.as_str() {
@@ -362,7 +491,9 @@ pub(super) async fn apply_poll_outcome_to_job(
         "completed" if needs_upscale(job, task) => {
             promote_to_upscale(state, job, task, poll).await?
         }
-        "completed" => fetch_and_store_outputs(state, job.user_id, job, poll.output.clone()).await?,
+        "completed" => {
+            fetch_and_store_outputs(state, job.user_id, job, poll.output.clone()).await?
+        }
         "failed" | "canceled" => mark_failed(state, job.id, poll).await?,
         status => {
             image_generation::update_job_status(&state.db, job.id, status, None).await?;
@@ -375,14 +506,10 @@ fn needs_upscale(
     job: &image_generation::ImageGenerationJob,
     task: &image_generation::ImageOffloadTask,
 ) -> bool {
-    pipeline_params_for_job(job).upscale.is_some()
-        && !task.offload_cap.starts_with("img-utils.")
+    pipeline_params_for_job(job).upscale.is_some() && !task.offload_cap.starts_with("img-utils.")
 }
 
-fn upscale_payload(
-    params: &image_pipeline_params::UpscaleParams,
-    filename: &str,
-) -> Value {
+fn upscale_payload(params: &image_pipeline_params::UpscaleParams, filename: &str) -> Value {
     serde_json::json!({
         "workflow": params.workflow,
         "input_image": filename,
@@ -402,52 +529,99 @@ async fn promote_to_upscale(
         return Ok(());
     };
     let current = image_generation::get_offload_task_by_job(&state.db, job.id)
-        .await?.ok_or(AppError::NotFound)?;
+        .await?
+        .ok_or(AppError::NotFound)?;
     let fresh = image_generation::get_job_global(&state.db, job.id)
-        .await?.ok_or(AppError::NotFound)?;
+        .await?
+        .ok_or(AppError::NotFound)?;
     if current.offload_task_id != task.offload_task_id
         || current.offload_cap != task.offload_cap
-        || is_terminal(&fresh.status) || fresh.status == "cancelRequested"
+        || is_terminal(&fresh.status)
+        || fresh.status == "cancelRequested"
     {
         return Ok(());
     }
     let params = pipeline_params_for_job(&fresh);
-    let upscale = params.upscale.as_ref().ok_or_else(|| AppError::Internal("missing upscale params".into()))?;
+    let upscale = params
+        .upscale
+        .as_ref()
+        .ok_or_else(|| AppError::Internal("missing upscale params".into()))?;
     let bucket = output_bucket_of(&current)?;
-    let output = poll.output.clone().or_else(|| current.last_poll_output.as_deref()
-        .and_then(|raw| serde_json::from_str(raw).ok()));
+    let output = poll.output.clone().or_else(|| {
+        current
+            .last_poll_output
+            .as_deref()
+            .and_then(|raw| serde_json::from_str(raw).ok())
+    });
     let Some(input) = external_resize::completed_output(output.as_ref(), Some(&bucket)) else {
-        image_generation::update_job_status(&state.db, job.id, "failed",
-            Some("generation finished without an output image to upscale")).await?;
+        image_generation::update_job_status(
+            &state.db,
+            job.id,
+            "failed",
+            Some("generation finished without an output image to upscale"),
+        )
+        .await?;
         release_job_buckets(state, job.id).await;
         return Ok(());
     };
     let client = offload_factory::image_client(state).await?;
     let out = client.create_bucket(false).await?;
     let payload = upscale_payload(upscale, &input.filename);
-    let submitted = client.submit_img_task_at_priority(&upscale.capability, payload,
-        Some(&input.bucket_uid), &out.bucket_uid, None, params.queue_priority()).await;
+    let submitted = client
+        .submit_img_task_at_priority(
+            &upscale.capability,
+            payload,
+            Some(&input.bucket_uid),
+            &out.bucket_uid,
+            None,
+            params.queue_priority(),
+        )
+        .await;
     let (id, body) = match submitted {
         Ok(submitted) => submitted,
         Err(e) => {
-            client.delete_bucket(&out.bucket_uid).await.log_warn("cleanup failed upscale submission");
+            client
+                .delete_bucket(&out.bucket_uid)
+                .await
+                .log_warn("cleanup failed upscale submission");
             return Err(e);
         }
     };
-    image_generation::replace_offload_task(&state.db, current.id, &id.cap, &id.id,
-        &body.to_string()).await?;
-    state.watch.untrack(&current.offload_cap, &current.offload_task_id).await;
+    image_generation::replace_offload_task(
+        &state.db,
+        current.id,
+        &id.cap,
+        &id.id,
+        &body.to_string(),
+    )
+    .await?;
+    state
+        .watch
+        .untrack(&current.offload_cap, &current.offload_task_id)
+        .await;
     state.watch.track(&id.cap, &id.id).await;
     // Generation's old input is no longer needed. Its output is now the
     // upscaler's input and is released by the normal terminal bucket cleanup.
     if let Ok(old) = serde_json::from_str::<Value>(&current.submit_payload)
         && let Some(input) = old.get("file_bucket").and_then(Value::as_str)
     {
-        client.delete_bucket(input).await.log_warn("cleanup generation input");
+        client
+            .delete_bucket(input)
+            .await
+            .log_warn("cleanup generation input");
     }
     image_generation::update_job_status(&state.db, job.id, "submitted", None).await?;
-    record_event(state, job.id, "offload.upscale.submit", "ok",
-        Some(&format!("cap={} id={} scale={}", id.cap, id.id, upscale.scale))).await?;
+    record_event(
+        state,
+        job.id,
+        "offload.upscale.submit",
+        "ok",
+        Some(&format!(
+            "cap={} id={} scale={}",
+            id.cap, id.id, upscale.scale
+        )),
+    )
+    .await?;
     lock.rollback().await?;
     Ok(())
 }
@@ -464,7 +638,8 @@ pub(super) async fn promote_after_resize(
     poll: &OffloadPollResponse,
 ) -> Result<(), AppError> {
     let fallback = external_resize::bucket_from_submit_payload(&task.submit_payload);
-    let Some(resized) = external_resize::completed_output(poll.output.as_ref(), fallback.as_deref())
+    let Some(resized) =
+        external_resize::completed_output(poll.output.as_ref(), fallback.as_deref())
     else {
         // Retrying cannot help — the pre-step finished and produced nothing to use.
         let msg = "external resize finished without an output image";
@@ -476,7 +651,10 @@ pub(super) async fn promote_after_resize(
         return Ok(());
     };
 
-    let params = pipeline_params_for_job(job);
+    let fresh = image_generation::get_job_global(&state.db, job.id)
+        .await?
+        .unwrap_or_else(|| job.clone());
+    let params = pipeline_params_for_job(&fresh);
     let client = offload_factory::image_client(state).await?;
     let output_bucket = client.create_bucket(false).await?;
     record_event(
@@ -509,7 +687,10 @@ pub(super) async fn promote_after_resize(
         &submit_payload.to_string(),
     )
     .await?;
-    state.watch.untrack(&task.offload_cap, &task.offload_task_id).await;
+    state
+        .watch
+        .untrack(&task.offload_cap, &task.offload_task_id)
+        .await;
     state.watch.track(&task_id.cap, &task_id.id).await;
     image_generation::update_job_status(&state.db, job.id, "submitted", None).await?;
     record_event(
@@ -536,7 +717,10 @@ pub(super) fn build_promoted_payload(params: &ImagePipelineParams, input_filenam
         "input_image": input_filename,
     });
     if params.override_negative
-        && let Some(neg) = params.negative_prompt.as_deref().filter(|s| !s.trim().is_empty())
+        && let Some(neg) = params
+            .negative_prompt
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
     {
         payload["secondary_prompts"] = serde_json::json!({ "negative": neg });
     }
@@ -613,28 +797,105 @@ pub(super) async fn background_poll_once(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_poll_transition, upscale_payload};
-    use crate::services::image_pipeline_params::UpscaleParams;
+    use super::{
+        apply_priority_to_pipeline_params, is_poll_transition, is_queued_unassigned_status,
+        rewrite_submit_payload_priority, upscale_payload,
+    };
+    use crate::{
+        offload::image_tasks::ImageTaskPriority,
+        services::image_pipeline_params::{ImagePipelineParams, UpscaleParams},
+    };
 
     #[test]
     fn upscale_uses_original_bucket_image_and_scalar_knob() {
         let params = UpscaleParams {
-            capability: "img-utils.seedvr2".into(), workflow: "upscale".into(), scale: 2.5,
+            capability: "img-utils.seedvr2".into(),
+            workflow: "upscale".into(),
+            scale: 2.5,
         };
         let payload = upscale_payload(&params, "original.png");
-        assert_eq!(payload, serde_json::json!({
-            "workflow": "upscale", "input_image": "original.png",
-            "secondary_prompts": {"scale_multiplier": 2.5},
-        }));
+        assert_eq!(
+            payload,
+            serde_json::json!({
+                "workflow": "upscale", "input_image": "original.png",
+                "secondary_prompts": {"scale_multiplier": 2.5},
+            })
+        );
         // No rescale/width/prompt fields: the upscaler consumes original pixels.
         assert!(payload.get("resolution").is_none());
     }
 
-
     #[test]
     fn poll_event_only_on_status_change() {
-        assert!(is_poll_transition(None, "pending"), "first poll of a task is recorded");
+        assert!(
+            is_poll_transition(None, "pending"),
+            "first poll of a task is recorded"
+        );
         assert!(is_poll_transition(Some("pending"), "running"));
-        assert!(!is_poll_transition(Some("running"), "running"), "repeat polls are not");
+        assert!(
+            !is_poll_transition(Some("running"), "running"),
+            "repeat polls are not"
+        );
+    }
+
+    #[test]
+    fn queued_unassigned_status_matches_pre_claim_states_only() {
+        for queued in ["submitted", "pending", "queued"] {
+            assert!(is_queued_unassigned_status(queued), "{queued}");
+        }
+        for not_queued in [
+            "created",
+            "assigned",
+            "starting",
+            "running",
+            "cancelRequested",
+            "completed",
+            "failed",
+            "canceled",
+        ] {
+            assert!(!is_queued_unassigned_status(not_queued), "{not_queued}");
+        }
+    }
+
+    #[test]
+    fn priority_updates_pipeline_params_and_submit_payload_roundtrip() {
+        let mut params: ImagePipelineParams = serde_json::from_value(serde_json::json!({
+            "capability": "imggen.flux",
+            "prompt": "a cat",
+            "width": 1024,
+            "height": 1024,
+            "workflow": "txt2img"
+        }))
+        .unwrap();
+        assert_eq!(params.queue_priority(), ImageTaskPriority::Normal);
+
+        apply_priority_to_pipeline_params(&mut params, ImageTaskPriority::High);
+        let high_json = params.to_json().unwrap();
+        assert!(high_json.contains("\"high_priority\":true"));
+        let restored = ImagePipelineParams::from_json(&high_json).unwrap();
+        assert!(restored.high_priority);
+        assert_eq!(restored.queue_priority(), ImageTaskPriority::High);
+
+        apply_priority_to_pipeline_params(&mut params, ImageTaskPriority::Normal);
+        let normal_json = params.to_json().unwrap();
+        assert!(!normal_json.contains("high_priority"));
+        let restored = ImagePipelineParams::from_json(&normal_json).unwrap();
+        assert!(!restored.high_priority);
+        assert_eq!(restored.queue_priority(), ImageTaskPriority::Normal);
+
+        let submit = r#"{"capability":"imggen.flux","urgent":false}"#;
+        let elevated = rewrite_submit_payload_priority(submit, ImageTaskPriority::High).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&elevated).unwrap()["priority"],
+            2
+        );
+        let demoted =
+            rewrite_submit_payload_priority(&elevated, ImageTaskPriority::Normal).unwrap();
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&demoted)
+                .unwrap()
+                .get("priority")
+                .is_none()
+        );
     }
 }

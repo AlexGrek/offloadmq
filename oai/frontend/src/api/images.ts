@@ -255,6 +255,24 @@ export function retryImageJob(token: string, jobId: string): Promise<StartImageJ
   return request(`/api/images/jobs/${jobId}/retry`, token, { method: 'POST' })
 }
 
+export interface SetImageJobPriorityRequest {
+  high_priority?: boolean
+  priority?: 'low' | 'normal' | 'high'
+}
+
+export function setImageJobPriority(
+  token: string,
+  jobId: string,
+  payload: SetImageJobPriorityRequest,
+  signal?: AbortSignal,
+): Promise<ImageJobDetails> {
+  return request(`/api/images/jobs/${encodeURIComponent(jobId)}/priority`, token, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    signal,
+  })
+}
+
 export function listImageJobs(token: string): Promise<ImageJobDetails[]> {
   return request('/api/images/jobs', token)
 }

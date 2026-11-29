@@ -244,8 +244,7 @@ export function promptExcerpt(prompt: string, maxLen = 52): string {
 
 /**
  * Change key for an image job snapshot (see `lib/jobMerge.ts`). Covers every
- * field a poll can move — prompt/params are immutable after submit, events are
- * append-only.
+ * field a poll or priority update can move.
  */
 export function imageJobFingerprint(job: ImageJobDetails): string {
   return [
@@ -258,6 +257,8 @@ export function imageJobFingerprint(job: ImageJobDetails): string {
     job.typical_runtime_seconds ?? '',
     job.queued_seconds ?? '',
     job.execution_seconds ?? '',
+    job.pipeline_params?.high_priority ? '1' : '0',
+    job.pipeline_params?.priority ?? '',
     job.events.length,
     job.files.map(f => `${f.direction}:${f.image_id}`).join(','),
   ].join('|')
@@ -289,6 +290,21 @@ export function imageJobStatusLabel(status: string): string {
 /** True when an agent is actively executing (not merely queued). */
 export function imageJobIsExecuting(status: string): boolean {
   return status === 'starting' || status === 'running'
+}
+
+/** True while a job is still waiting in OffloadMQ's unassigned queue (not yet claimed by an agent). */
+export function imageJobIsQueued(status: string, startedAt?: string | null): boolean {
+  if (startedAt) return false
+  return status === 'submitted' || status === 'pending' || status === 'queued'
+}
+
+/** True when a job's pipeline snapshot marks it as high priority. */
+export function imageJobIsHighPriority(
+  job: Pick<ImageJobDetails, 'pipeline_params'>,
+): boolean {
+  return Boolean(
+    job.pipeline_params?.high_priority || job.pipeline_params?.priority === 'high',
+  )
 }
 
 /**
@@ -337,7 +353,7 @@ export function pipelineParamsFromJob(job: ImageJobDetails): ImagePipelineParams
   // A job's own snapshot is complete: the backend omits `high_priority` when
   // false, so absent means regular here — never "unknown".
   if (job.pipeline_params) {
-    return { ...job.pipeline_params, high_priority: !!job.pipeline_params.high_priority }
+    return { ...job.pipeline_params, high_priority: imageJobIsHighPriority(job) }
   }
   const workflow = job.workflow as ImgGenMode
   return {

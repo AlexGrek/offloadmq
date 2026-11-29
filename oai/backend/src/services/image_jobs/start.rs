@@ -63,7 +63,8 @@ pub async fn upload_input_image(
     let processed = image_processing::process_upload_async(bytes, Some(content_type)).await?;
 
     let image_id = state.next_id();
-    let storage_path = image_paths::main_image_path(user_id, image_paths::MainImage::Input, image_id);
+    let storage_path =
+        image_paths::main_image_path(user_id, image_paths::MainImage::Input, image_id);
     store_image(
         state,
         StoredImageSpec {
@@ -158,7 +159,7 @@ pub async fn validate_request(
 
 /// High priority jumps every regular task on the shared OffloadMQ queue — other
 /// users' and other clients' — so only admins may ask for it.
-async fn is_admin(state: &AppState, user_id: i64) -> Result<bool, AppError> {
+pub(super) async fn is_admin(state: &AppState, user_id: i64) -> Result<bool, AppError> {
     Ok(crate::db::users::find_by_id(&state.db, user_id)
         .await?
         .is_some_and(|u| u.is_admin == Some(true)))
@@ -282,7 +283,9 @@ async fn start_job_internal(
             )),
         )
         .await?;
-        if !preserve_input { link_fresh_input(state, user_id, job_id, input).await?; }
+        if !preserve_input {
+            link_fresh_input(state, user_id, job_id, input).await?;
+        }
         return Ok(job_id);
     }
 
@@ -375,7 +378,9 @@ pub(super) fn validate_start_job(req: &StartJobParams, workflow: &str) -> Result
         ));
     }
     if matches!(workflow, "img2img" | "img2video") && req.input_image_id.is_none() {
-        return Err(AppError::BadRequest(format!("{workflow} requires input_image_id")));
+        return Err(AppError::BadRequest(format!(
+            "{workflow} requires input_image_id"
+        )));
     }
     Ok(())
 }
@@ -454,7 +459,10 @@ pub fn pipeline_params_for_job(job: &image_generation::ImageGenerationJob) -> Im
 /// still get one: the prompt as received, before the server resolves `{?}`. So
 /// every new job records its original text, and "Edit original" can offer it.
 pub(super) fn default_prompt_template(req: &mut StartJobParams) {
-    let has_template = req.prompt_template.as_deref().is_some_and(|t| !t.trim().is_empty());
+    let has_template = req
+        .prompt_template
+        .as_deref()
+        .is_some_and(|t| !t.trim().is_empty());
     if !has_template {
         req.prompt_template = Some(req.prompt.trim().to_owned());
     }
@@ -475,7 +483,11 @@ pub fn display_name_for_job(job: &image_generation::ImageGenerationJob) -> Strin
 
 pub(super) fn resolve_workflow(req: &StartJobParams) -> String {
     req.workflow.clone().unwrap_or_else(|| {
-        if req.input_image_id.is_some() { "img2img".into() } else { "txt2img".into() }
+        if req.input_image_id.is_some() {
+            "img2img".into()
+        } else {
+            "txt2img".into()
+        }
     })
 }
 
@@ -501,7 +513,10 @@ pub(super) async fn stage_input_image(
         job_id,
         "offload.input.upload",
         "ok",
-        Some(&format!("bucket={} file_uid={}", bucket.bucket_uid, upload.file_uid)),
+        Some(&format!(
+            "bucket={} file_uid={}",
+            bucket.bucket_uid, upload.file_uid
+        )),
     )
     .await?;
     Ok(bucket.bucket_uid)
@@ -555,12 +570,20 @@ mod tests {
         let req: StartJobParams = serde_json::from_value(serde_json::json!({
             "capability": "imggen.test", "prompt": "landscape", "width": 1024, "height": 768,
             "seed": 17
-        })).unwrap();
+        }))
+        .unwrap();
         let mut pipeline = build_pipeline_params(&req, "txt2img", None);
         let legacy = pipeline.to_json().unwrap();
-        assert!(ImagePipelineParams::from_json(&legacy).unwrap().upscale.is_none());
+        assert!(
+            ImagePipelineParams::from_json(&legacy)
+                .unwrap()
+                .upscale
+                .is_none()
+        );
         pipeline.upscale = Some(image_pipeline_params::UpscaleParams {
-            capability: "img-utils.seedvr2".into(), workflow: "upscale".into(), scale: 2.0,
+            capability: "img-utils.seedvr2".into(),
+            workflow: "upscale".into(),
+            scale: 2.0,
         });
         let restored = ImagePipelineParams::from_json(&pipeline.to_json().unwrap()).unwrap();
         let retry = start_params_from_pipeline(&restored);
@@ -590,10 +613,14 @@ mod tests {
         let mut req: StartJobParams = serde_json::from_value(given).unwrap();
         default_prompt_template(&mut req);
         assert_eq!(req.prompt_template.as_deref(), Some("a {color} {?} cat"));
-        let stored = build_pipeline_params(&req, "txt2img", None).to_json().unwrap();
+        let stored = build_pipeline_params(&req, "txt2img", None)
+            .to_json()
+            .unwrap();
         let restored = ImagePipelineParams::from_json(&stored).unwrap();
         assert_eq!(
-            start_params_from_pipeline(&restored).prompt_template.as_deref(),
+            start_params_from_pipeline(&restored)
+                .prompt_template
+                .as_deref(),
             Some("a {color} {?} cat"),
             "retry replays the original template"
         );
@@ -611,14 +638,18 @@ mod tests {
             ""
         );
         req.override_negative = false;
-        assert!(build_submit_payload(&req, "txt2img", None)
-            .get("secondary_prompts")
-            .is_none());
+        assert!(
+            build_submit_payload(&req, "txt2img", None)
+                .get("secondary_prompts")
+                .is_none()
+        );
         req.override_negative = true;
         req.negative_prompt = None;
-        assert!(build_submit_payload(&req, "txt2img", None)
-            .get("secondary_prompts")
-            .is_none());
+        assert!(
+            build_submit_payload(&req, "txt2img", None)
+                .get("secondary_prompts")
+                .is_none()
+        );
         req.negative_prompt = Some("blurry".into());
         assert_eq!(
             build_submit_payload(&req, "txt2img", None)["secondary_prompts"]["negative"],
@@ -650,19 +681,25 @@ mod tests {
         // Omitted by API/CLI/MCP callers → regular, and not written to the snapshot.
         let req: StartJobParams = serde_json::from_value(base.clone()).unwrap();
         assert!(!req.high_priority);
-        let regular = build_pipeline_params(&req, "txt2img", None).to_json().unwrap();
+        let regular = build_pipeline_params(&req, "txt2img", None)
+            .to_json()
+            .unwrap();
         assert!(!regular.contains("high_priority"));
 
         let mut high = base;
         high["high_priority"] = serde_json::json!(true);
         let req: StartJobParams = serde_json::from_value(high).unwrap();
-        let stored = build_pipeline_params(&req, "txt2img", None).to_json().unwrap();
+        let stored = build_pipeline_params(&req, "txt2img", None)
+            .to_json()
+            .unwrap();
         let retry = start_params_from_pipeline(&ImagePipelineParams::from_json(&stored).unwrap());
         assert!(retry.high_priority);
 
         // A snapshot without the field (regular, or written before the option
         // existed) replays as regular.
-        assert!(!start_params_from_pipeline(&ImagePipelineParams::from_json(&regular).unwrap())
-            .high_priority);
+        assert!(
+            !start_params_from_pipeline(&ImagePipelineParams::from_json(&regular).unwrap())
+                .high_priority
+        );
     }
 }

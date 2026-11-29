@@ -1,12 +1,20 @@
 import { memo } from 'react'
 import { motion } from 'framer-motion'
-import { Download, Plus } from 'lucide-react'
+import { Download, Loader2, Plus, Zap } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import { LoadingImage } from '@/components/LoadingImage'
 import { imageThumbnailUrl, type ImageJobDetails } from '../../api/images'
 import type { RunningJobItem } from '../../api/progress'
-import { jobPromptTitle, jobTechMeta, imageJobIsExecuting, imageJobStatusLabel, lastOutputImageId } from '../../lib/imggen'
+import {
+  jobPromptTitle,
+  jobTechMeta,
+  imageJobIsExecuting,
+  imageJobIsHighPriority,
+  imageJobIsQueued,
+  imageJobStatusLabel,
+  lastOutputImageId,
+} from '../../lib/imggen'
 import { useDownloadedImages } from '@/lib/downloadedImages'
 import { WorkflowBadge } from './WorkflowBadge'
 import { ImageQueueEstimate } from './ImageQueueEstimate'
@@ -27,8 +35,13 @@ type ImageJobHistorySidebarProps = {
   statusOverrides?: Record<string, string>
   /** In-flight image work from the Progress feed (all image sources); drives the estimated queue time. */
   runningJobs?: RunningJobItem[]
+  /** Whether the current user can promote regular queued jobs to high priority. */
+  isAdmin?: boolean
+  /** Job id whose priority update request is currently in flight. */
+  priorityBusyJobId?: string | null
   onSelectNew: () => void
   onSelectJob: (jobId: string) => void
+  onTogglePriority?: (jobId: string, nextHighPriority: boolean) => void
 }
 
 function statusLabel(status: string): string | null {
@@ -44,8 +57,11 @@ export const ImageJobHistorySidebar = memo(function ImageJobHistorySidebar({
   loading,
   statusOverrides,
   runningJobs,
+  isAdmin,
+  priorityBusyJobId,
   onSelectNew,
   onSelectJob,
+  onTogglePriority,
 }: ImageJobHistorySidebarProps) {
   const isNewActive = activePanel === IMGGEN_NEW_PANEL
   const downloadedImages = useDownloadedImages()
@@ -101,7 +117,10 @@ export const ImageJobHistorySidebar = memo(function ImageJobHistorySidebar({
                 )}
                 token={token}
                 mediaRevision={mediaRevision}
+                isAdmin={isAdmin}
+                priorityBusy={priorityBusyJobId === job.job_id}
                 onSelect={onSelectJob}
+                onTogglePriority={onTogglePriority}
               />
             ))}
           </ul>
@@ -123,7 +142,10 @@ type PipelineRowProps = {
   downloaded: boolean
   token: string | null
   mediaRevision: number
+  isAdmin?: boolean
+  priorityBusy?: boolean
   onSelect: (jobId: string) => void
+  onTogglePriority?: (jobId: string, nextHighPriority: boolean) => void
 }
 
 /**
@@ -138,16 +160,25 @@ const PipelineRow = memo(function PipelineRow({
   downloaded,
   token,
   mediaRevision,
+  isAdmin,
+  priorityBusy,
   onSelect,
+  onTogglePriority,
 }: PipelineRowProps) {
   const morph = useMorph()
   const outputId = lastOutputImageId(job)
   const bgUrl = outputId ? imageThumbnailUrl(outputId, token, mediaRevision) : null
   const inProgress = statusLabel(status)
   const executing = imageJobIsExecuting(status)
+  const highPriority = imageJobIsHighPriority(job)
+  const canTogglePriority =
+    Boolean(onTogglePriority) &&
+    imageJobIsQueued(status, job.started_at) &&
+    Boolean(isAdmin || highPriority)
 
   return (
     <motion.li
+      className="relative"
       initial={{ opacity: 0, x: -6 }}
       animate={{ opacity: 1, x: 0 }}
       transition={morph.reduced ? { duration: 0 } : { delay: Math.min(index, 15) * 0.03, duration: 0.2 }}
@@ -217,29 +248,64 @@ const PipelineRow = memo(function PipelineRow({
           <span className="truncate font-mono text-[10px] text-muted-foreground/80">
             {jobTechMeta(job)}
           </span>
-          {inProgress ? (
-            <span className="inline-flex w-fit items-center gap-1 text-[10px] text-muted-foreground">
+          <div className={cn('flex items-center gap-1.5', canTogglePriority && 'pr-7')}>
+            {inProgress ? (
+              <span className="inline-flex w-fit items-center gap-1 text-[10px] text-muted-foreground">
+                <span
+                  className={cn(
+                    'size-1.5 rounded-full',
+                    executing
+                      ? 'animate-pulse bg-primary/80'
+                      : 'bg-muted-foreground/50',
+                  )}
+                />
+                {inProgress}
+              </span>
+            ) : status === 'failed' ? (
+              <span className="text-[10px] font-medium text-destructive">Failed</span>
+            ) : status === 'completed' ? (
+              <span className="text-[10px] text-muted-foreground">Completed</span>
+            ) : (
+              <span className="text-[10px] text-muted-foreground">
+                {imageJobStatusLabel(status)}
+              </span>
+            )}
+            {highPriority && (
               <span
-                className={cn(
-                  'size-1.5 rounded-full',
-                  executing
-                    ? 'animate-pulse bg-primary/80'
-                    : 'bg-muted-foreground/50',
-                )}
-              />
-              {inProgress}
-            </span>
-          ) : status === 'failed' ? (
-            <span className="text-[10px] font-medium text-destructive">Failed</span>
-          ) : status === 'completed' ? (
-            <span className="text-[10px] text-muted-foreground">Completed</span>
-          ) : (
-            <span className="text-[10px] text-muted-foreground">
-              {imageJobStatusLabel(status)}
-            </span>
-          )}
+                className="inline-flex items-center gap-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400"
+                data-testid={`imggen-pipeline-high-priority-${job.job_id}`}
+              >
+                <Zap className="size-2.5 fill-current" aria-hidden />
+                High
+              </span>
+            )}
+          </div>
         </div>
       </button>
+      {canTogglePriority && (
+        <button
+          type="button"
+          disabled={priorityBusy}
+          onClick={() => onTogglePriority?.(job.job_id, !highPriority)}
+          title={highPriority ? 'Remove high priority' : 'Set high priority'}
+          aria-label={highPriority ? 'Remove high priority' : 'Set high priority'}
+          aria-pressed={highPriority}
+          data-testid={`imggen-pipeline-priority-toggle-${job.job_id}`}
+          className={cn(
+            'absolute bottom-1.5 right-2 z-20 inline-flex size-6 items-center justify-center rounded-md border transition-colors',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+            highPriority
+              ? 'border-amber-500/40 bg-amber-500/15 text-amber-600 hover:bg-amber-500/25 dark:text-amber-400'
+              : 'border-sidebar-border bg-background/80 text-muted-foreground hover:bg-sidebar-accent hover:text-amber-500',
+          )}
+        >
+          {priorityBusy ? (
+            <Loader2 className="size-3 animate-spin" />
+          ) : (
+            <Zap className={cn('size-3', highPriority && 'fill-current')} />
+          )}
+        </button>
+      )}
     </motion.li>
   )
 })

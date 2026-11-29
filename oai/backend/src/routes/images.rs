@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::{Multipart, Path, State},
     http::{HeaderValue, StatusCode},
     response::IntoResponse,
-    Json,
 };
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +12,7 @@ use crate::{
     db::image_generation,
     error::AppError,
     middleware::AuthenticatedUser,
+    offload::image_tasks::ImageTaskPriority,
     services::{
         external_resize,
         image_jobs::{self, JobDetail, StartJobParams},
@@ -34,9 +35,29 @@ pub struct StartJobRequest {
     upscale: Option<UpscaleParams>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SetJobPriorityRequest {
+    pub high_priority: Option<bool>,
+    pub priority: Option<ImageTaskPriority>,
+}
+
+impl SetJobPriorityRequest {
+    pub fn resolve(&self) -> Result<ImageTaskPriority, AppError> {
+        match (self.high_priority, self.priority) {
+            (Some(high), Some(priority)) => Ok(priority.with_legacy_high(high)),
+            (None, Some(priority)) => Ok(priority),
+            (Some(true), None) => Ok(ImageTaskPriority::High),
+            (Some(false), None) => Ok(ImageTaskPriority::Normal),
+            (None, None) => Err(AppError::BadRequest(
+                "high_priority or priority is required".into(),
+            )),
+        }
+    }
+}
+
 #[cfg(test)]
 mod start_job_request_tests {
-    use super::StartJobRequest;
+    use super::{ImageTaskPriority, SetJobPriorityRequest, StartJobRequest};
     use serde_json::json;
 
     #[test]
@@ -60,7 +81,35 @@ mod start_job_request_tests {
         assert_eq!(request.params.capability, "imggen.paint");
         assert_eq!((request.params.width, request.params.height), (1024, 1536));
         let upscale = request.upscale.unwrap();
-        assert_eq!((&*upscale.capability, &*upscale.workflow, upscale.scale), ("img-utils.seedvr2", "upscale", 1.5));
+        assert_eq!(
+            (&*upscale.capability, &*upscale.workflow, upscale.scale),
+            ("img-utils.seedvr2", "upscale", 1.5)
+        );
+    }
+
+    #[test]
+    fn set_priority_request_resolves_boolean_and_explicit_tier() {
+        let set_high: SetJobPriorityRequest =
+            serde_json::from_value(json!({ "high_priority": true })).unwrap();
+        assert_eq!(set_high.resolve().unwrap(), ImageTaskPriority::High);
+
+        let clear_high: SetJobPriorityRequest =
+            serde_json::from_value(json!({ "high_priority": false })).unwrap();
+        assert_eq!(clear_high.resolve().unwrap(), ImageTaskPriority::Normal);
+
+        let low_tier: SetJobPriorityRequest =
+            serde_json::from_value(json!({ "priority": "low" })).unwrap();
+        assert_eq!(low_tier.resolve().unwrap(), ImageTaskPriority::Low);
+
+        let legacy_wins: SetJobPriorityRequest = serde_json::from_value(json!({
+            "priority": "normal",
+            "high_priority": true,
+        }))
+        .unwrap();
+        assert_eq!(legacy_wins.resolve().unwrap(), ImageTaskPriority::High);
+
+        let empty: SetJobPriorityRequest = serde_json::from_value(json!({})).unwrap();
+        assert!(empty.resolve().is_err());
     }
 }
 
@@ -179,7 +228,8 @@ pub async fn upload_input_image(
     multipart: Multipart,
 ) -> Result<impl IntoResponse, AppError> {
     let (filename, bytes, content_type) = read_upload(multipart).await?;
-    let file = image_jobs::upload_input_image(&state, user_id, filename, bytes, content_type).await?;
+    let file =
+        image_jobs::upload_input_image(&state, user_id, filename, bytes, content_type).await?;
     Ok((
         StatusCode::CREATED,
         Json(UploadResponse {
@@ -206,10 +256,14 @@ pub async fn start_job(
     // instead of the one template the user typed. The frontend records the
     // unexpanded prompt itself, once per submission, via
     // `POST /api/prompts/{bucket}/recent`.
-    let job_id = image_jobs::start_job_with_upscale(&state, user_id, req.params, req.upscale).await?;
+    let job_id =
+        image_jobs::start_job_with_upscale(&state, user_id, req.params, req.upscale).await?;
     Ok((
         StatusCode::CREATED,
-        Json(StartJobResponse { job_id: job_id.to_string(), status: "submitted".into() }),
+        Json(StartJobResponse {
+            job_id: job_id.to_string(),
+            status: "submitted".into(),
+        }),
     ))
 }
 
@@ -285,6 +339,18 @@ pub async fn retry_job(
     ))
 }
 
+pub async fn set_job_priority(
+    State(state): State<Arc<AppState>>,
+    AuthenticatedUser(user_id): AuthenticatedUser,
+    Path(job_id_str): Path<String>,
+    Json(req): Json<SetJobPriorityRequest>,
+) -> Result<Json<JobDetailsResponse>, AppError> {
+    let job_id = parse_id(&job_id_str, "job_id")?;
+    let priority = req.resolve()?;
+    let detail = image_jobs::set_job_priority(&state, user_id, job_id, priority).await?;
+    Ok(Json(job_details_response(detail)))
+}
+
 pub async fn get_job(
     State(state): State<Arc<AppState>>,
     AuthenticatedUser(user_id): AuthenticatedUser,
@@ -300,7 +366,9 @@ pub async fn list_jobs(
     AuthenticatedUser(user_id): AuthenticatedUser,
 ) -> Result<Json<Vec<JobDetailsResponse>>, AppError> {
     let details = image_jobs::list_user_job_details(&state, user_id, 50).await?;
-    Ok(Json(details.into_iter().map(job_details_response).collect()))
+    Ok(Json(
+        details.into_iter().map(job_details_response).collect(),
+    ))
 }
 
 /// Whether the "External resize" option can be offered, and the upload size at
@@ -406,13 +474,19 @@ pub async fn delete_image(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn image_jpeg_response(bytes: Vec<u8>, content_type: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+fn image_jpeg_response(
+    bytes: Vec<u8>,
+    content_type: &str,
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
     let mut headers = axum::http::HeaderMap::new();
     headers.insert(
         axum::http::header::CONTENT_TYPE,
         HeaderValue::from_str(content_type).unwrap_or(HeaderValue::from_static("image/jpeg")),
     );
-    headers.insert(axum::http::header::CACHE_CONTROL, crate::middleware::cache::IMMUTABLE_PRIVATE);
+    headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        crate::middleware::cache::IMMUTABLE_PRIVATE,
+    );
     (StatusCode::OK, headers, bytes)
 }
 
@@ -500,7 +574,9 @@ fn map_image_ref(f: image_generation::ImageFile) -> ImageRef {
 }
 
 fn parse_id(value: &str, field: &str) -> Result<i64, AppError> {
-    value.parse::<i64>().map_err(|_| AppError::BadRequest(format!("invalid {field}")))
+    value
+        .parse::<i64>()
+        .map_err(|_| AppError::BadRequest(format!("invalid {field}")))
 }
 
 async fn read_upload(mut multipart: Multipart) -> Result<(String, Vec<u8>, String), AppError> {
@@ -526,5 +602,7 @@ async fn read_upload(mut multipart: Multipart) -> Result<(String, Vec<u8>, Strin
             .map_err(|e| AppError::BadRequest(format!("multipart field read error: {e}")))?;
         return Ok((filename, bytes.to_vec(), content_type));
     }
-    Err(AppError::BadRequest("missing multipart field `file`".into()))
+    Err(AppError::BadRequest(
+        "missing multipart field `file`".into(),
+    ))
 }

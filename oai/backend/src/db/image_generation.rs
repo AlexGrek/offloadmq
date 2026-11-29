@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
 use sea_orm::{
-    sea_query::{extension::postgres::PgExpr, Condition, Expr, ExprTrait, Order, Query},
-    ActiveModelTrait, ActiveValue, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait,
-    DatabaseTransaction, FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
-    Statement, TransactionTrait,
+    ActiveModelTrait, ActiveValue, ColumnTrait, ConnectionTrait, DatabaseConnection,
+    DatabaseTransaction, EntityTrait, FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, Statement, TransactionTrait,
+    sea_query::{Condition, Expr, ExprTrait, Order, Query, extension::postgres::PgExpr},
 };
 
 use crate::{
@@ -54,7 +54,8 @@ fn preferred_job_output() -> Condition {
     Condition::any()
         .add(image_files::Column::Direction.ne("output"))
         .add(image_files::Column::JobId.is_null())
-        .add(Expr::cust(r#"image_files.id = (
+        .add(Expr::cust(
+            r#"image_files.id = (
             SELECT result.id FROM image_files AS result
             WHERE result.job_id = image_files.job_id
               AND result.user_id = image_files.user_id
@@ -62,7 +63,8 @@ fn preferred_job_output() -> Condition {
             ORDER BY (result.content_type LIKE 'video/%') DESC,
                      result.created_at DESC, result.id DESC
             LIMIT 1
-        )"#))
+        )"#,
+        ))
 }
 
 pub struct NewJobInput<'a> {
@@ -252,6 +254,22 @@ pub async fn update_job_status(
     Ok(())
 }
 
+pub async fn update_job_pipeline_params(
+    db: &DatabaseConnection,
+    job_id: i64,
+    pipeline_params_json: &str,
+) -> Result<(), AppError> {
+    let now = chrono::Utc::now().fixed_offset();
+    let model = image_generation_jobs::ActiveModel {
+        id: ActiveValue::Set(job_id),
+        pipeline_params_json: ActiveValue::Set(pipeline_params_json.to_string()),
+        updated_at: ActiveValue::Set(now),
+        ..Default::default()
+    };
+    model.update(db).await.map_err(AppError::Database)?;
+    Ok(())
+}
+
 pub async fn create_pipeline_event(
     db: &DatabaseConnection,
     id: i64,
@@ -311,7 +329,10 @@ pub async fn list_pipeline_events(
 
 /// Count of failed reconcile attempts recorded for a job, used to cap the
 /// background worker's forever-retry on a job whose output never downloads.
-pub async fn count_reconcile_failures(db: &DatabaseConnection, job_id: i64) -> Result<u64, AppError> {
+pub async fn count_reconcile_failures(
+    db: &DatabaseConnection,
+    job_id: i64,
+) -> Result<u64, AppError> {
     ImagePipelineEventEntity::find()
         .filter(image_pipeline_events::Column::JobId.eq(job_id))
         .filter(image_pipeline_events::Column::Step.eq("download.reconcile"))
@@ -343,8 +364,10 @@ pub async fn jobs_with_excess_pipeline_events(
         .limit(job_batch)
         .to_owned();
 
-    let rows =
-        JobIdRow::find_by_statement(db.get_database_backend().build(&stmt)).all(db).await.map_err(AppError::Database)?;
+    let rows = JobIdRow::find_by_statement(db.get_database_backend().build(&stmt))
+        .all(db)
+        .await
+        .map_err(AppError::Database)?;
     Ok(rows.into_iter().map(|r| r.job_id).collect())
 }
 
@@ -436,6 +459,22 @@ pub async fn replace_offload_task(
     Ok(())
 }
 
+pub async fn update_offload_task_submit_payload(
+    db: &DatabaseConnection,
+    id: i64,
+    submit_payload: &str,
+) -> Result<(), AppError> {
+    let now = chrono::Utc::now().fixed_offset();
+    let model = image_offload_tasks::ActiveModel {
+        id: ActiveValue::Set(id),
+        submit_payload: ActiveValue::Set(submit_payload.to_string()),
+        updated_at: ActiveValue::Set(now),
+        ..Default::default()
+    };
+    model.update(db).await.map_err(AppError::Database)?;
+    Ok(())
+}
+
 /// Active image jobs for a user plus their linked OffloadMQ task rows (debug panel).
 /// Non-terminal jobs that carry an offload task, for the progress drawer.
 ///
@@ -449,10 +488,11 @@ pub async fn list_user_active_offload_tasks(
 ) -> Result<Vec<(ImageGenerationJob, ImageOffloadTask)>, AppError> {
     let jobs = ImageGenerationJobEntity::find()
         .filter(image_generation_jobs::Column::UserId.eq(user_id))
-        .filter(
-            image_generation_jobs::Column::Status
-                .is_not_in(["completed", "failed", "canceled"]),
-        )
+        .filter(image_generation_jobs::Column::Status.is_not_in([
+            "completed",
+            "failed",
+            "canceled",
+        ]))
         .order_by_desc(image_generation_jobs::Column::CreatedAt)
         .limit(64)
         .all(db)
@@ -515,10 +555,7 @@ pub async fn update_offload_task_poll(
 
 /// Stamp `started_at = now` the first time a task is observed executing on an
 /// agent. The `IS NULL` filter makes this set-once and idempotent across polls.
-pub async fn mark_offload_task_started(
-    db: &DatabaseConnection,
-    id: i64,
-) -> Result<(), AppError> {
+pub async fn mark_offload_task_started(db: &DatabaseConnection, id: i64) -> Result<(), AppError> {
     let now = chrono::Utc::now().fixed_offset();
     ImageOffloadTaskEntity::update_many()
         .col_expr(image_offload_tasks::Column::StartedAt, Expr::value(now))
@@ -532,10 +569,7 @@ pub async fn mark_offload_task_started(
 
 /// Stamp `finished_at = now` the first time a task is observed in a terminal
 /// status. The `IS NULL` filter makes this set-once and idempotent across polls.
-pub async fn mark_offload_task_finished(
-    db: &DatabaseConnection,
-    id: i64,
-) -> Result<(), AppError> {
+pub async fn mark_offload_task_finished(db: &DatabaseConnection, id: i64) -> Result<(), AppError> {
     let now = chrono::Utc::now().fixed_offset();
     ImageOffloadTaskEntity::update_many()
         .col_expr(image_offload_tasks::Column::FinishedAt, Expr::value(now))
@@ -580,7 +614,10 @@ pub async fn create_image_file(
     model.insert(db).await.map_err(AppError::Database)
 }
 
-pub async fn list_job_files(db: &DatabaseConnection, job_id: i64) -> Result<Vec<ImageFile>, AppError> {
+pub async fn list_job_files(
+    db: &DatabaseConnection,
+    job_id: i64,
+) -> Result<Vec<ImageFile>, AppError> {
     ImageFileEntity::find()
         .filter(image_files::Column::JobId.eq(job_id))
         .order_by_asc(image_files::Column::CreatedAt)
@@ -731,8 +768,7 @@ pub async fn list_jobs_for_background_worker(
             Condition::all()
                 .add(image_generation_jobs::Column::Status.eq("completed"))
                 .add(
-                    Expr::col(image_generation_jobs::Column::Id)
-                        .not_in_subquery(jobs_with_output),
+                    Expr::col(image_generation_jobs::Column::Id).not_in_subquery(jobs_with_output),
                 ),
         );
 
@@ -826,7 +862,8 @@ pub async fn list_user_image_files_page(
         query = query.filter(image_files::Column::Direction.eq(direction));
     }
     if let Some(filename_query) = filename_query.filter(|value| !value.is_empty()) {
-        query = query.filter(Expr::col(image_files::Column::Filename).ilike(format!("%{filename_query}%")));
+        query = query
+            .filter(Expr::col(image_files::Column::Filename).ilike(format!("%{filename_query}%")));
     }
     if let Some(ids) = starred_ids {
         query = query.filter(image_files::Column::Id.is_in(ids.iter().copied()));
@@ -844,10 +881,7 @@ pub async fn list_user_image_files_page(
 
 /// Sum of `stored_bytes` across all of a user's files — the source of truth for
 /// the cached `users.used_storage_bytes` value.
-pub async fn sum_user_stored_bytes(
-    db: &DatabaseConnection,
-    user_id: i64,
-) -> Result<i64, AppError> {
+pub async fn sum_user_stored_bytes(db: &DatabaseConnection, user_id: i64) -> Result<i64, AppError> {
     let rows: Vec<(i64, i64)> = ImageFileEntity::find()
         .select_only()
         .column(image_files::Column::StoredBytes)
@@ -903,7 +937,8 @@ mod output_tests {
 
     async fn test_database() -> DatabaseConnection {
         Database::connect(std::env::var("DATABASE_URL").expect("set DATABASE_URL for these tests"))
-            .await.unwrap()
+            .await
+            .unwrap()
     }
 
     #[tokio::test]
@@ -913,11 +948,22 @@ mod output_tests {
         let other = test_database().await;
         let job = -chrono::Utc::now().timestamp_micros();
         let lock = try_lock_output_download(&db, job).await.unwrap().unwrap();
-        assert!(try_lock_output_download(&other, job).await.unwrap().is_none());
-        let independent = try_lock_output_download(&other, job - 1).await.unwrap().unwrap();
+        assert!(
+            try_lock_output_download(&other, job)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let independent = try_lock_output_download(&other, job - 1)
+            .await
+            .unwrap()
+            .unwrap();
         independent.rollback().await.unwrap();
         lock.rollback().await.unwrap();
-        let lock = try_lock_output_download(&other, job).await.unwrap().unwrap();
+        let lock = try_lock_output_download(&other, job)
+            .await
+            .unwrap()
+            .unwrap();
         // Cancellation/error unwinding drops the transaction without explicit rollback.
         drop(lock);
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
@@ -928,7 +974,9 @@ mod output_tests {
                 }
                 tokio::task::yield_now().await;
             }
-        }).await.expect("dropped transaction must release the lock");
+        })
+        .await
+        .expect("dropped transaction must release the lock");
     }
 
     #[tokio::test]
@@ -944,7 +992,8 @@ mod output_tests {
             .to_string(PostgresQueryBuilder);
         // No writes or fixtures: a CTE supplies legacy output rows to the real
         // PostgreSQL predicate, including a newer preview alongside a video.
-        let sql = format!(r#"
+        let sql = format!(
+            r#"
             WITH image_files(id, user_id, job_id, direction, content_type, created_at) AS (
                 VALUES (1, 1, NULL::bigint, 'input', 'image/jpeg', 1),
                        (2, 1, NULL, 'output', 'image/jpeg', 2),
@@ -955,9 +1004,16 @@ mod output_tests {
                        (7, 1, 11, 'output', 'image/jpeg', 7),
                        (8, 1, 10, 'output', 'image/jpeg', 5)
             ) {select}
-        "#);
-        let rows = db.query_all(Statement::from_string(db.get_database_backend(), sql)).await.unwrap();
-        let ids: Vec<i32> = rows.iter().map(|row| row.try_get("", "id").unwrap()).collect();
+        "#
+        );
+        let rows = db
+            .query_all(Statement::from_string(db.get_database_backend(), sql))
+            .await
+            .unwrap();
+        let ids: Vec<i32> = rows
+            .iter()
+            .map(|row| row.try_get("", "id").unwrap())
+            .collect();
         assert_eq!(ids, vec![8, 6, 3, 2, 1]);
     }
 }

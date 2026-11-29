@@ -40,7 +40,7 @@ import { cn } from '@/lib/utils'
 import { MorphCollapse, MorphIn } from '@/components/Morph'
 import { useMorph } from '@/lib/motion'
 import { ImageLightbox, type ImageLightboxActions } from '@/components/ImageLightbox'
-import { SlideshowViewer } from '@/components/imggen/SlideshowViewer'
+import { SlideshowViewer } from '../components/imggen/SlideshowViewer'
 import { LoadingImage } from '@/components/LoadingImage'
 import { PromptTextarea } from '../components/PromptTextarea'
 import { ReverseSubstitutionsButton } from '../components/imggen/ReverseSubstitutionsButton'
@@ -81,6 +81,7 @@ import {
   deleteImageJob,
   pollImageJob,
   retryImageJob,
+  setImageJobPriority,
   startImageJob,
   type ExternalResizeInfo,
   type ImgGenCapability,
@@ -121,6 +122,8 @@ import {
   fitsOriginalResolution,
   isInputImageMode,
   imageJobFingerprint,
+  imageJobIsHighPriority,
+  imageJobIsQueued,
   isVideoMode,
   jobPromptTitle,
   jobTechMeta,
@@ -331,6 +334,7 @@ export default function ImageGenerationPage() {
   const [submitting, setSubmitting] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [polling, setPolling] = useState(false)
+  const [priorityBusyJobId, setPriorityBusyJobId] = useState<string | null>(null)
   const [activePanel, setActivePanel] = useState<string>(IMGGEN_NEW_PANEL)
   const [activePoll, setActivePoll] = useState<PollImageJobResponse | null>(null)
   const [jobs, setJobs] = useState<ImageJobDetails[]>([])
@@ -1158,6 +1162,32 @@ export default function ImageGenerationPage() {
     }
   }
 
+  const onSetJobHighPriority = useCallback(
+    async (jobId: string, nextHighPriority: boolean) => {
+      if (!token) return
+      setPriorityBusyJobId(jobId)
+      setError(null)
+      try {
+        const updated = await setImageJobPriority(token, jobId, {
+          high_priority: nextHighPriority,
+        })
+        applyJobDetails(updated)
+        setInfo(
+          nextHighPriority
+            ? `Job ${jobId} marked as high priority.`
+            : `High priority removed from job ${jobId}.`,
+        )
+        void refreshRunningImageJobs()
+      } catch (e) {
+        setError((e as Error).message)
+        void runPoll(jobId)
+      } finally {
+        setPriorityBusyJobId(prev => (prev === jobId ? null : prev))
+      }
+    },
+    [token, applyJobDetails, refreshRunningImageJobs, runPoll],
+  )
+
   /**
    * Custom placeholder defs are additive — a submission must never fail because
    * this optional fetch failed, so any error falls back to an empty map.
@@ -1534,6 +1564,14 @@ export default function ImageGenerationPage() {
   }, [viewedJobId, activePoll, runningImageJobs, selectedJob])
   const isRunning =
     viewingJob && displayStatus != null && !TERMINAL.has(displayStatus)
+  const selectedJobHighPriority = selectedJob ? imageJobIsHighPriority(selectedJob) : false
+  const canTogglePriority =
+    viewingJob &&
+    selectedJob != null &&
+    imageJobIsQueued(displayStatus ?? selectedJob.status, progressBarMeta.startedAt) &&
+    (isAdmin || selectedJobHighPriority)
+  const updatingSelectedPriority =
+    viewedJobId != null && priorityBusyJobId === viewedJobId
   const canRetryJob =
     viewingJob &&
     selectedJob != null &&
@@ -1699,8 +1737,11 @@ export default function ImageGenerationPage() {
           loading={jobsLoading && jobs.length === 0}
           statusOverrides={jobStatusOverrides}
           runningJobs={queueJobs}
+          isAdmin={isAdmin}
+          priorityBusyJobId={priorityBusyJobId}
           onSelectNew={onSidebarSelectNew}
           onSelectJob={onSidebarSelectJob}
+          onTogglePriority={onSetJobHighPriority}
         />
       </ToolSidebar>
 
@@ -2646,7 +2687,7 @@ export default function ImageGenerationPage() {
               )}
               <p className="font-mono text-xs text-muted-foreground" data-testid="imggen-job-tech-meta">
                 {jobTechMeta(selectedJob)} · {imageJobStatusLabel(displayStatus ?? selectedJob.status)}
-                {selectedJob.pipeline_params?.high_priority && (
+                {selectedJobHighPriority && (
                   <span data-testid="imggen-job-high-priority"> · High priority</span>
                 )}
               </p>
@@ -2763,6 +2804,30 @@ export default function ImageGenerationPage() {
                     Poll now
                   </Button>
                 </motion.div>
+                <MorphIn show={canTogglePriority}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      viewedJobId && void onSetJobHighPriority(viewedJobId, !selectedJobHighPriority)
+                    }
+                    disabled={!viewedJobId || updatingSelectedPriority}
+                    data-testid="imggen-priority-toggle"
+                  >
+                    {updatingSelectedPriority ? (
+                      <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                    ) : (
+                      <Zap
+                        className={cn(
+                          'mr-1 h-4 w-4 text-amber-500',
+                          selectedJobHighPriority && 'fill-amber-500',
+                        )}
+                      />
+                    )}
+                    {selectedJobHighPriority ? 'Remove high priority' : 'Set high priority'}
+                  </Button>
+                </MorphIn>
                 <MorphIn show={isRunning}>
                   <Button
                     variant="destructive"
