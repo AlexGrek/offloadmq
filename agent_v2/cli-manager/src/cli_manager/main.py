@@ -16,9 +16,13 @@ from rich.table import Table
 
 from offloadmq_core import Orchestrator, run_blocking
 from offloadmq_core.settings import DEFAULT_WEBUI_PORT
+from offloadmq_core.updater import pin_own_archive
 from offloadmq_core.version import set_app_version
 
 from cli_manager._version import __version__ as _BAKED_VERSION
+
+# Before anything can replace the binary: see pin_own_archive.
+pin_own_archive()
 
 app = typer.Typer(name="omq", help="OffloadMQ agent v2 CLI", no_args_is_help=True)
 console = Console()

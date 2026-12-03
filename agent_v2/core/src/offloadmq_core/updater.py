@@ -15,7 +15,9 @@ upgrade tasks.
 """
 from __future__ import annotations
 
+import importlib
 import json
+import logging
 import os
 import platform
 import shutil
@@ -32,6 +34,8 @@ DL_BASE = os.environ.get("DL_BASE_URL", "https://dl.alexgr.space").rstrip("/")
 BUCKET = os.environ.get("DL_BUCKET", "offload-agent")
 
 LogFn = Callable[[str], None]
+
+logger = logging.getLogger(__name__)
 
 
 class UpdateError(Exception):
@@ -75,6 +79,29 @@ def _download_url(os_arch: str, version: str) -> str:
 
 def _current_exe() -> Path:
     return Path(sys.executable).resolve()
+
+
+def pin_own_archive() -> None:
+    """Keep lazy imports working after our binary is replaced on disk.
+
+    A frozen build loads modules on demand by reopening the executable *by
+    path*. Once an update renames a new binary over it, those reads land in the
+    wrong file (``zlib.error: incorrect header check``), both in the updating
+    process and in an agent still running from the old binary.
+    ``/proc/self/exe`` keeps naming the file this process was started from.
+
+    Call at startup, before any update can happen. Linux frozen builds only.
+    Relies on a PyInstaller internal (``pyimod02_importers.pyz_archive``).
+    """
+    if sys.platform != "linux" or not getattr(sys, "frozen", False):
+        return
+    try:
+        importers = importlib.import_module("pyimod02_importers")
+        archive = importers.pyz_archive
+        if os.path.samefile(archive._filename, "/proc/self/exe"):
+            archive._filename = "/proc/self/exe"
+    except (ImportError, AttributeError, OSError) as exc:
+        logger.warning("could not pin the frozen archive: %s", exc)
 
 
 def fetch_latest_info() -> dict[str, Any]:

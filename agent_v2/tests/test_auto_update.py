@@ -1,7 +1,9 @@
 """Self-update: version ordering, the binary swap, and the drain-then-restart cycle."""
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -275,3 +277,18 @@ import cli_manager.main
 """
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize("same_file", [True, False])
+def test_pin_own_archive(monkeypatch: pytest.MonkeyPatch, same_file: bool) -> None:
+    archive = SimpleNamespace(_filename="/opt/omq")
+    fake = ModuleType("pyimod02_importers")
+    setattr(fake, "pyz_archive", archive)
+    monkeypatch.setitem(sys.modules, "pyimod02_importers", fake)
+    monkeypatch.setattr(updater.sys, "platform", "linux")
+    monkeypatch.setattr(updater.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(updater.os.path, "samefile", lambda _a, _b: same_file)
+
+    updater.pin_own_archive()
+
+    assert archive._filename == ("/proc/self/exe" if same_file else "/opt/omq")
