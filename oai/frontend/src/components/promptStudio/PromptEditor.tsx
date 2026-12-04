@@ -39,17 +39,11 @@ import {
 import { IMGGEN_PROMPT_BUCKET } from '@/lib/promptStudio'
 import { cn } from '@/lib/utils'
 import { clampGenerateCount, MAX_QUICK_GENERATE, useQuickTxt2Img } from '../imggen/useQuickTxt2Img'
+import { PromptMixBar } from './PromptMixBar'
 
 const MODE_KEY = 'oai_prompt_editor_mode'
 /** `editing === NEW_SEGMENT` → the "add a sentence" field at the end. */
 const NEW_SEGMENT = -1
-const MIX_POSITIONS = {
-  start: 'Start',
-  middle: 'Middle',
-  end: 'End',
-  'first-half': 'First half',
-  'second-half': 'Second half',
-} satisfies Record<PromptMixPosition, string>
 
 type Size = readonly [number, number]
 
@@ -401,40 +395,24 @@ export function PromptEditor({
           onPick={content => setMixSource(content.trim())}
           initialKind="starred"
           previews
+          includeDescribe
         />
 
         {/* ── Body: canvas + generate panel ── */}
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
           <section className="flex min-h-[45dvh] flex-1 flex-col lg:min-h-0">
             {mixSource && (
-              <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-muted/30 px-4 py-3">
-                <p className="line-clamp-2 min-w-0 basis-full wrap-anywhere text-sm sm:flex-1 sm:basis-40">
-                  <span className="font-medium">Mix with </span>{mixSource}
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <label htmlFor="prompt-editor-mix-position" className="text-sm">Mix position</label>
-                  <select
-                    id="prompt-editor-mix-position"
-                    value={mixPosition}
-                    onChange={event => setMixPosition(event.target.value as PromptMixPosition)}
-                    className="h-9 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    data-testid="prompt-editor-mix-position"
-                  >
-                    {Object.entries(MIX_POSITIONS).map(([position, label]) => (
-                      <option key={position} value={position}>{label}</option>
-                    ))}
-                  </select>
-                  <Button type="button" size="sm" disabled={!canMix} onClick={() => applyMix('replace')} data-testid="prompt-editor-mix-apply">
-                    Replace sentences
-                  </Button>
-                  <Button type="button" variant="outline" size="sm" disabled={!canMix} onClick={() => applyMix('add')} data-testid="prompt-editor-mix-insert">
-                    Add sentences
-                  </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setMixSource('')}>
-                    Cancel
-                  </Button>
-                </div>
-              </div>
+              <PromptMixBar
+                mixSource={mixSource}
+                mixPosition={mixPosition}
+                onPositionChange={setMixPosition}
+                onApply={applyMix}
+                onCancel={() => setMixSource('')}
+                disabled={!canMix}
+                testIdPrefix="prompt-editor"
+                selectId="prompt-editor-mix-position"
+                className="shrink-0 border-b border-border bg-muted/30 px-4 py-3"
+              />
             )}
             <div
               ref={canvasRef}

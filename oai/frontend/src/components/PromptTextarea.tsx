@@ -13,6 +13,8 @@ type PromptTextareaProps = {
   /** Saved prompts in this bucket get image previews (enables the drawer's
    *  gallery / mixed view modes). Only image-generation prompts have them. */
   previews?: boolean
+  /** Include a "Describe image" tab in the saved-prompts drawer. */
+  includeDescribe?: boolean
   placeholder?: string
   rows?: number
   disabled?: boolean
@@ -35,6 +37,7 @@ export function PromptTextarea({
   bucket,
   token,
   previews,
+  includeDescribe,
   placeholder,
   rows = 4,
   disabled,
@@ -84,6 +87,7 @@ export function PromptTextarea({
         value={value}
         onPick={onChange}
         previews={previews}
+        includeDescribe={includeDescribe}
       />
     </div>
   )

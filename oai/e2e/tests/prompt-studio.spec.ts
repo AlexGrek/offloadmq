@@ -259,15 +259,17 @@ async function startSession(page: Page, captured: Captured) {
   await expect.poll(() => captured.wsChats.length).toBe(1)
 }
 
-test('every reply has Generate / Edit / Use; Generate opens the quick dialog without focusing the prompt', async ({ page }) => {
+test('every reply has Generate / Edit / Mix / Use; Generate opens the quick dialog without focusing the prompt', async ({ page }) => {
   const captured = await mockApi(page)
   await startSession(page, captured)
 
   await expect(page.getByTestId('prompt-studio-generate')).toBeVisible()
   await expect(page.getByTestId('prompt-studio-edit')).toBeVisible()
+  await expect(page.getByTestId('prompt-studio-mix')).toBeVisible()
   await expect(page.getByTestId('prompt-studio-use-as-prompt')).toBeVisible()
-  // The user's own message gets the same three actions.
+  // The user's own message gets the same actions.
   await expect(page.getByTestId('prompt-studio-user-generate')).toBeVisible()
+  await expect(page.getByTestId('prompt-studio-user-mix')).toBeVisible()
 
   await page.getByTestId('prompt-studio-generate').click()
   await expect(page.getByTestId('prompt-studio-generate-dialog')).toBeVisible()
@@ -435,6 +437,155 @@ test('replaces or adds matching sentence regions from starred and recent prompts
   }
   await page.getByTestId('prompt-editor-apply').click()
   await expect(page.getByTestId('prompt-studio-example')).toHaveValue(`Soft light\n${[b, c, d].join(' ')}`)
+})
+
+test('mixes directly from a reply without opening Edit, including Describe image prompts', async ({ page }) => {
+  const reply = 'A teahouse in fog. A paper lantern glows. Shot at f/1.8.'
+  const describeCompleted = 'A glass conservatory at dusk. Emerald ferns shimmer. Kodak Portra 400.'
+  const captured = await mockApi(page, () => reply)
+  await page.route('**/api/describe/jobs', route =>
+    route.fulfill({
+      json: [
+        {
+          job_id: 'desc-done',
+          status: 'completed',
+          prompt: 'Describe this image',
+          capability: 'llm.vision',
+          input_image_id: null,
+          result: describeCompleted,
+          stage: null,
+          error: null,
+          offload_cap: null,
+          offload_task_id: null,
+          created_at: now,
+          updated_at: now,
+        },
+        {
+          job_id: 'desc-pending',
+          status: 'running',
+          prompt: 'Describe this image',
+          capability: 'llm.vision',
+          input_image_id: null,
+          result: null,
+          stage: null,
+          error: null,
+          offload_cap: null,
+          offload_task_id: null,
+          created_at: now,
+          updated_at: now,
+        },
+      ],
+    }),
+  )
+
+  await startSession(page, captured)
+
+  // Mix directly from the reply action row without opening the Prompt Editor.
+  await page.getByTestId('prompt-studio-mix').click()
+  const drawer = page.getByTestId('prompt-library-drawer')
+  await expect(drawer).toBeVisible()
+  await drawer.getByTestId('prompt-tab-describe').click()
+  await expect(drawer.getByTestId('prompt-describe-desc-done')).toBeVisible()
+  await expect(drawer.getByTestId('prompt-describe-desc-pending')).toHaveCount(0)
+  await drawer.getByTestId('prompt-search').fill('conservatory')
+  await drawer.getByTestId('prompt-describe-desc-done').getByRole('button', { name: /glass conservatory/ }).click()
+  await expect(drawer).toBeHidden()
+  await expect(page.getByTestId('prompt-editor')).toHaveCount(0)
+
+  await page.getByTestId('prompt-studio-mix-position').selectOption('middle')
+  await page.getByTestId('prompt-studio-mix-apply').click()
+
+  const expectedFirst = 'A teahouse in fog. Emerald ferns shimmer. Shot at f/1.8.'
+  await expect(page.getByTestId('prompt-studio-mixed-prompt')).toContainText(expectedFirst)
+
+  // Mix a second time on top of the mixed prompt, then verify Undo and Reset.
+  await page.getByTestId('prompt-studio-mix').click()
+  await drawer.getByTestId('prompt-tab-describe').click()
+  await drawer.getByTestId('prompt-describe-desc-done').getByRole('button', { name: /glass conservatory/ }).click()
+  await page.getByTestId('prompt-studio-mix-position').selectOption('end')
+  await page.getByTestId('prompt-studio-mix-insert').click()
+  const expectedSecond = 'A teahouse in fog. Emerald ferns shimmer. Shot at f/1.8. Kodak Portra 400.'
+  await expect(page.getByTestId('prompt-studio-mixed-prompt')).toContainText(expectedSecond)
+
+  // Generate uses the mixed prompt directly without ever opening Edit.
+  await page.getByTestId('prompt-studio-generate').click()
+  await expect(page.getByTestId('prompt-studio-generate-prompt')).toHaveValue(expectedSecond)
+  await page.getByTestId('prompt-studio-generate-submit').click()
+  await expect.poll(() => captured.imageJobs.length).toBe(1)
+  expect(captured.imageJobs[0]).toMatchObject({ prompt: expectedSecond })
+
+  // Undo steps back to the first mix; Reset restores the unmixed reply.
+  await page.getByTestId('prompt-studio-mix-undo').click()
+  await expect(page.getByTestId('prompt-studio-mixed-prompt')).toContainText(expectedFirst)
+  await page.getByTestId('prompt-studio-mix-undo').click()
+  await expect(page.getByTestId('prompt-studio-mixed-prompt')).toHaveCount(0)
+})
+
+test('setup example prompt can pick and mix Describe image prompts directly outside Edit', async ({ page }) => {
+  await mockApi(page)
+  const describeA = 'A lone sailboat on calm water. Golden sunrise reflects on waves.'
+  const describeB = 'A misty pine forest. Soft amber lanterns line the trail.'
+  await page.route('**/api/describe/jobs', route =>
+    route.fulfill({
+      json: [
+        {
+          job_id: 'desc-a',
+          status: 'completed',
+          prompt: 'Describe',
+          capability: 'llm.vision',
+          input_image_id: null,
+          result: describeA,
+          stage: null,
+          error: null,
+          offload_cap: null,
+          offload_task_id: null,
+          created_at: now,
+          updated_at: now,
+        },
+        {
+          job_id: 'desc-b',
+          status: 'completed',
+          prompt: 'Describe',
+          capability: 'llm.vision',
+          input_image_id: null,
+          result: describeB,
+          stage: null,
+          error: null,
+          offload_cap: null,
+          offload_task_id: null,
+          created_at: now,
+          updated_at: now,
+        },
+      ],
+    }),
+  )
+
+  await page.goto('/app/prompt-studio')
+  await expect(page.getByTestId('prompt-studio-example-mix')).toBeDisabled()
+
+  // Pick the initial example prompt from Describe image via the textarea library button.
+  const exampleBox = page.getByTestId('prompt-studio-example').locator('..')
+  await exampleBox.getByTestId('prompt-list-open').click()
+  const drawer = page.getByTestId('prompt-library-drawer')
+  await drawer.getByTestId('prompt-tab-describe').click()
+  await drawer.getByTestId('prompt-describe-desc-a').getByRole('button', { name: /lone sailboat/ }).click()
+  await expect(page.getByTestId('prompt-studio-example')).toHaveValue(describeA)
+
+  // Mix another Describe image prompt straight into the example without opening Edit.
+  await page.getByTestId('prompt-studio-example-mix').click()
+  await drawer.getByTestId('prompt-tab-describe').click()
+  await drawer.getByTestId('prompt-describe-desc-b').getByRole('button', { name: /misty pine forest/ }).click()
+  await page.getByTestId('prompt-studio-example-mix-position').selectOption('end')
+  await page.getByTestId('prompt-studio-example-mix-apply').click()
+
+  await expect(page.getByTestId('prompt-studio-example')).toHaveValue(
+    'A lone sailboat on calm water. Soft amber lanterns line the trail.',
+  )
+  await expect(page.getByTestId('prompt-editor')).toHaveCount(0)
+
+  // Undo mix restores the previous example prompt.
+  await page.getByTestId('prompt-studio-example-mix-undo').click()
+  await expect(page.getByTestId('prompt-studio-example')).toHaveValue(describeA)
 })
 
 /** Leave Prompt Studio and come back without a page reload (app state survives). */

@@ -13,10 +13,11 @@ import {
 
 /**
  * Prompt Studio empty-session panel: system prompt, optional example prompt (from the
- * txt2img library) and the message template that turns the example into the first
- * message. The rendered message is shown as a read-only preview; the message box at the
- * end of the form (the chat composer, rendered inline) adds optional text and images and
- * starts the session. System prompts and templates have their own prompt-library buckets.
+ * txt2img library or Describe Image) and the message template that turns the example
+ * into the first message. The rendered message is shown as a read-only preview; the
+ * message box at the end of the form (the chat composer, rendered inline) adds optional
+ * text and images and starts the session. System prompts and templates have their own
+ * prompt-library buckets.
  */
 export function PromptStudioSetup({
   token,
@@ -95,7 +96,8 @@ export function PromptStudioSetup({
           onChange={onExamplePromptChange}
           bucket={IMGGEN_PROMPT_BUCKET}
           previews
-          placeholder="Paste a prompt, or open the list to pick one from your Image Generation prompts"
+          includeDescribe
+          placeholder="Paste a prompt, or open the list to pick from Image Generation or Describe Image"
           rows={3}
           data-testid="prompt-studio-example"
         />

@@ -1,6 +1,6 @@
 import { useConfirmation } from '@/contexts/ConfirmationContext'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlignLeft, Clock, LayoutGrid, Loader2, Rows3, Search, Star, X } from 'lucide-react'
+import { AlignLeft, Clock, Eye, LayoutGrid, Loader2, Rows3, Search, Star, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -12,9 +12,13 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
+import { useDescribePrompts } from '@/hooks/useDescribePrompts'
 import { usePromptLibrary } from '@/hooks/usePromptLibrary'
+import { imageThumbnailUrl } from '@/api/images'
 import { deletePrompt, starPrompt, updatePrompt, type PromptEntry, type PromptKind } from '@/api/prompts'
 import { PromptEntryCard, type PromptViewMode } from './PromptEntryCard'
+
+type DrawerTab = PromptKind | 'describe'
 
 const VIEW_MODES: { mode: PromptViewMode; label: string; icon: typeof LayoutGrid }[] = [
   { mode: 'gallery', label: 'Gallery — large previews', icon: LayoutGrid },
@@ -43,15 +47,17 @@ type SavedPromptsDrawerProps = {
   previews?: boolean
   /** Tab to show each time the drawer opens; omit to keep the last-used tab. */
   initialKind?: PromptKind
+  /** Include a "Describe image" tab listing completed image descriptions. */
+  includeDescribe?: boolean
 }
 
 /**
- * Right-side drawer opened by PromptTextarea's list-icon trigger: Recent
- * (auto-kept history) and Starred (favorites) tabs over the saved-prompts
- * library, with server-side search, infinite scroll, inline star/edit/delete
- * and an "Add to favorites" action for the caller's current text. Buckets with
- * image previews add Gallery / Mixed / Text view modes. Recents are recorded
- * server-side on submit, so this component never records them itself.
+ * Right-side drawer opened by PromptTextarea's list-icon trigger (and Prompt Studio
+ * mixing): Recent (auto-kept history), Starred (favorites), and optionally Describe
+ * image (completed vision descriptions), with search, infinite scroll, inline
+ * star/edit/delete and an "Add to favorites" action for the caller's current text.
+ * Buckets with image previews add Gallery / Mixed / Text view modes. Recents are
+ * recorded server-side on submit, so this component never records them itself.
  */
 export function SavedPromptsDrawer({
   open,
@@ -62,15 +68,24 @@ export function SavedPromptsDrawer({
   onPick,
   previews = false,
   initialKind,
+  includeDescribe = false,
 }: SavedPromptsDrawerProps) {
   const confirm = useConfirmation()
-  const [kind, setKind] = useState<PromptKind>(initialKind ?? 'recent')
-  // Jump to `initialKind` on every open (state adjusted during render, not in an effect).
+  const [tab, setTab] = useState<DrawerTab>(initialKind ?? 'recent')
+  const [openNonce, setOpenNonce] = useState(0)
+  // Jump to `initialKind` on every open and bump `openNonce` so Describe image refreshes.
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
-    if (open && initialKind) setKind(initialKind)
+    if (open) {
+      setOpenNonce(n => n + 1)
+      if (initialKind) setTab(initialKind)
+    }
   }
+  const activeTab: DrawerTab = !includeDescribe && tab === 'describe' ? (initialKind ?? 'recent') : tab
+  const isDescribe = activeTab === 'describe'
+  const libraryKind: PromptKind = activeTab === 'starred' ? 'starred' : 'recent'
+
   const [query, setQuery] = useState('')
   const [storedMode, setStoredMode] = useState<PromptViewMode>(() => readViewMode(bucket))
   const [busy, setBusy] = useState(false)
@@ -80,7 +95,19 @@ export function SavedPromptsDrawer({
   const sentinelRef = useRef<HTMLDivElement>(null)
 
   const mode: PromptViewMode = previews ? storedMode : 'text'
-  const library = usePromptLibrary({ token, bucket, kind, query, enabled: open })
+  const library = usePromptLibrary({
+    token,
+    bucket,
+    kind: libraryKind,
+    query,
+    enabled: open && !isDescribe,
+  })
+  const describe = useDescribePrompts({
+    token,
+    query,
+    enabled: open && isDescribe,
+    refreshKey: openNonce,
+  })
   const { loadMore } = library
 
   function changeMode(next: PromptViewMode) {
@@ -92,7 +119,7 @@ export function SavedPromptsDrawer({
   useEffect(() => {
     const root = scrollRef.current
     const sentinel = sentinelRef.current
-    if (!open || !root || !sentinel) return
+    if (!open || isDescribe || !root || !sentinel) return
     const observer = new IntersectionObserver(
       entries => {
         if (entries.some(e => e.isIntersecting)) loadMore()
@@ -101,7 +128,7 @@ export function SavedPromptsDrawer({
     )
     observer.observe(sentinel)
     return () => observer.disconnect()
-  }, [open, loadMore, library.items.length])
+  }, [open, isDescribe, loadMore, library.items.length])
 
   const run = useCallback(async (action: () => Promise<void>, fallback: string): Promise<boolean> => {
     if (!token) return false
@@ -119,13 +146,17 @@ export function SavedPromptsDrawer({
   }, [token])
 
   function showStarred() {
-    if (kind === 'starred') library.reload()
-    else setKind('starred')
+    if (activeTab === 'starred') library.reload()
+    else setTab('starred')
+  }
+
+  function pickContent(content: string) {
+    onPick(content)
+    onOpenChange(false)
   }
 
   function pick(entry: PromptEntry) {
-    onPick(entry.content)
-    onOpenChange(false)
+    pickContent(entry.content)
   }
 
   async function addFavorite() {
@@ -159,9 +190,11 @@ export function SavedPromptsDrawer({
     }, 'Failed to delete')
   }
 
-  const error = actionError ?? library.error
-  const searching = library.activeQuery.trim() !== ''
+  const error = actionError ?? (isDescribe ? describe.error : library.error)
+  const searching = (isDescribe ? query : library.activeQuery).trim() !== ''
   const canAddFavorite = !!token && !!value.trim() && !busy
+  const activeLoading = isDescribe ? describe.loading : library.loading
+  const activeCount = isDescribe ? describe.items.length : library.items.length
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -176,15 +209,21 @@ export function SavedPromptsDrawer({
             Browse, search and pick a saved prompt.
           </SheetDescription>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex gap-1 rounded-lg bg-muted/50 p-0.5">
-              <TabButton active={kind === 'recent'} onClick={() => setKind('recent')} testId="prompt-tab-recent">
+            <div className="flex flex-wrap gap-1 rounded-lg bg-muted/50 p-0.5">
+              <TabButton active={activeTab === 'recent'} onClick={() => setTab('recent')} testId="prompt-tab-recent">
                 <Clock className="size-3.5" />
                 Recent
               </TabButton>
-              <TabButton active={kind === 'starred'} onClick={() => setKind('starred')} testId="prompt-tab-starred">
+              <TabButton active={activeTab === 'starred'} onClick={() => setTab('starred')} testId="prompt-tab-starred">
                 <Star className="size-3.5" />
                 Starred
               </TabButton>
+              {includeDescribe && (
+                <TabButton active={activeTab === 'describe'} onClick={() => setTab('describe')} testId="prompt-tab-describe">
+                  <Eye className="size-3.5" />
+                  Describe image
+                </TabButton>
+              )}
             </div>
             <Button
               type="button"
@@ -208,7 +247,13 @@ export function SavedPromptsDrawer({
                 ref={searchRef}
                 value={query}
                 onChange={e => setQuery(e.target.value)}
-                placeholder={kind === 'recent' ? 'Search recent prompts…' : 'Search favorites…'}
+                placeholder={
+                  activeTab === 'describe'
+                    ? 'Search image descriptions…'
+                    : activeTab === 'recent'
+                      ? 'Search recent prompts…'
+                      : 'Search favorites…'
+                }
                 aria-label="Search saved prompts"
                 className="h-9 pr-8 pl-8"
                 data-testid="prompt-search"
@@ -261,17 +306,21 @@ export function SavedPromptsDrawer({
             </p>
           )}
 
-          {library.loading && library.items.length === 0 ? (
+          {activeLoading && activeCount === 0 ? (
             <div className="flex justify-center py-10">
               <Loader2 className="size-5 animate-spin text-muted-foreground" />
             </div>
-          ) : library.items.length === 0 ? (
+          ) : activeCount === 0 ? (
             <p className="py-10 text-center text-sm text-muted-foreground" data-testid="prompt-library-empty">
               {searching
-                ? 'No prompts match your search.'
-                : kind === 'recent'
-                  ? 'No recent prompts yet — they appear here after you use them.'
-                  : 'No favorites yet. Use “Add to favorites” to save the current text.'}
+                ? isDescribe
+                  ? 'No descriptions match your search.'
+                  : 'No prompts match your search.'
+                : activeTab === 'describe'
+                  ? 'No completed image descriptions yet — describe an image first to use it here.'
+                  : activeTab === 'recent'
+                    ? 'No recent prompts yet — they appear here after you use them.'
+                    : 'No favorites yet. Use “Add to favorites” to save the current text.'}
             </p>
           ) : (
             <div
@@ -279,35 +328,70 @@ export function SavedPromptsDrawer({
                 mode === 'gallery'
                   ? 'grid grid-cols-2 gap-3 lg:grid-cols-3'
                   : 'flex flex-col divide-y divide-border/60',
-                library.loading && 'opacity-60 transition-opacity',
+                activeLoading && 'opacity-60 transition-opacity',
               )}
               data-testid={`prompt-list-${mode}`}
             >
-              {library.items.map(entry => (
-                <PromptEntryCard
-                  key={entry.id}
-                  entry={entry}
-                  mode={mode}
-                  token={token}
-                  query={library.activeQuery}
-                  busy={busy}
-                  onPick={pick}
-                  onStar={e => void star(e)}
-                  onSave={save}
-                  onDelete={e => void remove(e)}
-                />
-              ))}
+              {isDescribe
+                ? describe.items.map(item => {
+                    const entry: PromptEntry = {
+                      id: item.jobId,
+                      kind: 'recent',
+                      content: item.content,
+                      created_at: item.timestamp,
+                      last_used_at: item.timestamp,
+                      updated_at: item.timestamp,
+                      preview_version: null,
+                    }
+                    return (
+                      <PromptEntryCard
+                        key={item.jobId}
+                        entry={entry}
+                        mode={mode}
+                        token={token}
+                        query={query}
+                        busy={busy}
+                        onPick={pick}
+                        onStar={e => void star(e)}
+                        onSave={save}
+                        onDelete={e => void remove(e)}
+                        previewSrcOverride={
+                          token && item.inputImageId ? imageThumbnailUrl(item.inputImageId, token) : null
+                        }
+                        timeVerb="described"
+                        testId={`prompt-describe-${item.jobId}`}
+                      />
+                    )
+                  })
+                : library.items.map(entry => (
+                    <PromptEntryCard
+                      key={entry.id}
+                      entry={entry}
+                      mode={mode}
+                      token={token}
+                      query={library.activeQuery}
+                      busy={busy}
+                      onPick={pick}
+                      onStar={e => void star(e)}
+                      onSave={save}
+                      onDelete={e => void remove(e)}
+                    />
+                  ))}
             </div>
           )}
 
-          <div ref={sentinelRef} className="h-px shrink-0" data-testid="prompt-load-more-sentinel" />
-          {library.loadingMore && (
-            <div className="flex justify-center py-3">
-              <Loader2 className="size-4 animate-spin text-muted-foreground" />
-            </div>
-          )}
-          {library.done && library.items.length > 20 && (
-            <p className="py-2 text-center text-[11px] text-muted-foreground">End of list</p>
+          {!isDescribe && (
+            <>
+              <div ref={sentinelRef} className="h-px shrink-0" data-testid="prompt-load-more-sentinel" />
+              {library.loadingMore && (
+                <div className="flex justify-center py-3">
+                  <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                </div>
+              )}
+              {library.done && library.items.length > 20 && (
+                <p className="py-2 text-center text-[11px] text-muted-foreground">End of list</p>
+              )}
+            </>
           )}
         </SheetBody>
       </SheetContent>

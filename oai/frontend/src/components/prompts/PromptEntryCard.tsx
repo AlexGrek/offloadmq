@@ -17,6 +17,12 @@ type PromptEntryCardProps = {
   onStar: (entry: PromptEntry) => void
   onSave: (entry: PromptEntry, content: string) => Promise<boolean>
   onDelete: (entry: PromptEntry) => void
+  /** Explicit preview image URL (e.g. Describe Image input thumbnail); overrides `promptPreviewUrl`. */
+  previewSrcOverride?: string | null
+  /** Verb in the relative timestamp (`used` / `saved` / `described`). */
+  timeVerb?: string
+  /** Optional `data-testid` override for synthetic sources (e.g. Describe Image). */
+  testId?: string
 }
 
 /** Collapsed line clamp per mode; "Show more" lifts it. */
@@ -43,6 +49,9 @@ export function PromptEntryCard({
   onStar,
   onSave,
   onDelete,
+  previewSrcOverride,
+  timeVerb,
+  testId: testIdOverride,
 }: PromptEntryCardProps) {
   const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -51,11 +60,14 @@ export function PromptEntryCard({
   const textRef = useRef<HTMLParagraphElement>(null)
   const overflowing = useClampOverflow(textRef, [entry.content, mode, expanded])
 
-  const previewSrc =
-    token && entry.preview_version && !imageBroken
-      ? promptPreviewUrl(entry.id, token, entry.preview_version)
-      : null
-  const testId = `prompt-${entry.kind}-${entry.id}`
+  const previewSrc = imageBroken
+    ? null
+    : previewSrcOverride !== undefined
+      ? previewSrcOverride
+      : token && entry.preview_version
+        ? promptPreviewUrl(entry.id, token, entry.preview_version)
+        : null
+  const testId = testIdOverride ?? `prompt-${entry.kind}-${entry.id}`
 
   if (editing) {
     return (
@@ -201,7 +213,7 @@ export function PromptEntryCard({
           {previewSrc && <div className="px-2.5 pt-2 pb-1">{text}</div>}
         </button>
         <div className="flex items-center justify-between gap-1 px-1.5 pb-1.5 pt-0.5">
-          <span className="truncate pl-1 text-[11px] text-muted-foreground">{relativeTime(entry)}</span>
+          <span className="truncate pl-1 text-[11px] text-muted-foreground">{relativeTime(entry, timeVerb)}</span>
           {actions}
         </div>
       </div>
@@ -218,7 +230,7 @@ export function PromptEntryCard({
           <div className="min-w-0 flex-1">{text}</div>
         </button>
         <div className="flex items-center justify-between gap-2 pl-23 sm:pl-27">
-          <span className="truncate text-[11px] text-muted-foreground">{relativeTime(entry)}</span>
+          <span className="truncate text-[11px] text-muted-foreground">{relativeTime(entry, timeVerb)}</span>
           {actions}
         </div>
       </div>
@@ -234,7 +246,7 @@ export function PromptEntryCard({
         )}
       </button>
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-[11px] text-muted-foreground">{relativeTime(entry)}</span>
+        <span className="truncate text-[11px] text-muted-foreground">{relativeTime(entry, timeVerb)}</span>
         {actions}
       </div>
     </div>
@@ -273,8 +285,8 @@ function highlight(text: string, query: string): ReactNode {
   )
 }
 
-/** "used 3d ago" / "saved 2mo ago" — recents by last use, favorites by last edit. */
-function relativeTime(entry: PromptEntry): string {
+/** "used 3d ago" / "saved 2mo ago" / "described 2h ago" — recents by last use, favorites by last edit. */
+function relativeTime(entry: PromptEntry, verbOverride?: string): string {
   const iso = entry.kind === 'recent' ? entry.last_used_at : entry.updated_at
   const secs = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
   const units: [number, string][] = [
@@ -285,7 +297,7 @@ function relativeTime(entry: PromptEntry): string {
     [60 * 60, 'h'],
     [60, 'm'],
   ]
-  const verb = entry.kind === 'recent' ? 'used' : 'saved'
+  const verb = verbOverride ?? (entry.kind === 'recent' ? 'used' : 'saved')
   for (const [size, label] of units) {
     if (secs >= size) return `${verb} ${Math.floor(secs / size)}${label} ago`
   }
