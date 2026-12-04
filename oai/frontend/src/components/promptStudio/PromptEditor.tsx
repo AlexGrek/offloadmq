@@ -32,6 +32,7 @@ import {
   removeSegment,
   replaceSegment,
   splitSegments,
+  type PromptMixMode,
   type PromptMixPosition,
   type SegmentMode,
 } from '@/lib/promptSegments'
@@ -145,9 +146,9 @@ export function PromptEditor({
     setEditing(null)
   }
 
-  function applyMix() {
+  function applyMix(mode: PromptMixMode) {
     if (!canMix || !mixSource) return
-    commit(mixPromptSentences(text, mixSource, mixPosition))
+    commit(mixPromptSentences(text, mixSource, mixPosition, mode))
     setMixSource('')
     setSelected(null)
     canvasRef.current?.focus({ preventScroll: true })
@@ -423,8 +424,11 @@ export function PromptEditor({
                       <option key={position} value={position}>{label}</option>
                     ))}
                   </select>
-                  <Button type="button" size="sm" disabled={!canMix} onClick={applyMix} data-testid="prompt-editor-mix-apply">
-                    Mix sentences
+                  <Button type="button" size="sm" disabled={!canMix} onClick={() => applyMix('replace')} data-testid="prompt-editor-mix-apply">
+                    Replace sentences
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" disabled={!canMix} onClick={() => applyMix('add')} data-testid="prompt-editor-mix-insert">
+                    Add sentences
                   </Button>
                   <Button type="button" variant="ghost" size="sm" onClick={() => setMixSource('')}>
                     Cancel

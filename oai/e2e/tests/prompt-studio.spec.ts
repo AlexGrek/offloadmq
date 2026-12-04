@@ -375,7 +375,7 @@ test('example prompt can be edited in the prompt editor and applied back', async
   await expect(page.getByTestId('prompt-studio-example')).toHaveValue('a red fox at dawn, golden light')
 })
 
-test('mixes matching sentence regions from starred and recent prompts', async ({ page }) => {
+test('replaces or adds matching sentence regions from starred and recent prompts', async ({ page }) => {
   const [a, b, c, d] = ['A teahouse, in fog.', 'A paper lantern glows.', 'The rain settles.', 'Shot at f/1.8.']
   const [v, w, x, y, z] = ['A lighthouse, at dusk.', 'Waves crash!', 'A storm rolls in.', 'A gull circles.', 'Long exposure']
   const original = [a, b, c, d]
@@ -384,10 +384,10 @@ test('mixes matching sentence regions from starred and recent prompts', async ({
     const kind = new URL(route.request().url()).searchParams.get('kind')
     return route.fulfill({
       json: {
-        items: [{
-          id: kind, kind, content: [v, w, x, y, z].join(' '),
+        items: [[v, w, x, y, z].join(' '), 'Soft light'].map((content, index) => ({
+          id: `${kind}-${index}`, kind, content,
           created_at: now, last_used_at: now, updated_at: now, preview_version: null,
-        }],
+        })),
         next_cursor: null,
       },
     })
@@ -399,30 +399,42 @@ test('mixes matching sentence regions from starred and recent prompts', async ({
   const segments = page.getByTestId('prompt-editor').locator('[data-segment]')
   const drawer = page.getByTestId('prompt-library-drawer')
   const mixes = [
-    { position: 'start', kind: 'starred', expected: [a, v, b, c, d] },
-    { position: 'middle', kind: 'recent', expected: [a, b, x, c, d] },
-    { position: 'end', kind: 'starred', expected: [a, b, c, d, z] },
-    { position: 'first-half', kind: 'recent', expected: [a, v, b, w, x, c, d] },
-    { position: 'second-half', kind: 'starred', expected: [a, b, c, y, d, z] },
+    { position: 'start', kind: 'starred', replace: [v, b, c, d], add: [a, v, b, c, d] },
+    { position: 'middle', kind: 'recent', replace: [a, x, c, d], add: [a, b, x, c, d] },
+    { position: 'end', kind: 'starred', replace: [a, b, c, z], add: [a, b, c, d, z] },
+    { position: 'first-half', kind: 'recent', replace: [v, w, c, d], add: [a, v, b, w, x, c, d] },
+    { position: 'second-half', kind: 'starred', replace: [a, b, y, z], add: [a, b, c, y, d, z] },
   ]
-  for (const { position, kind, expected } of mixes) {
-    // Mixing is sentence-based even when the display is in phrase mode.
-    await page.getByTestId('prompt-editor-mode-phrase').click()
+
+  async function pickMix(kind: string, position: string, source: RegExp) {
     await page.getByTestId('prompt-editor-mix-add').click()
     await drawer.getByTestId(`prompt-tab-${kind}`).click()
-    await drawer.getByRole('button', { name: /A lighthouse/ }).click()
+    await drawer.getByRole('button', { name: source }).click()
     await expect(drawer).toBeHidden()
     await page.getByTestId('prompt-editor-mix-position').selectOption(position)
-    await page.getByTestId('prompt-editor-mix-apply').click()
-    await page.getByTestId('prompt-editor-mode-sentence').click()
-    await expect(segments).toHaveText(expected)
-    if (position !== 'second-half') {
+  }
+
+  for (const mix of mixes) {
+    for (const mode of ['replace', 'add'] as const) {
+      // Mixing uses sentences even when the display is in phrase mode.
+      await page.getByTestId('prompt-editor-mode-phrase').click()
+      await pickMix(mix.kind, mix.position, /A lighthouse/)
+      await page.getByRole('button', { name: mode === 'replace' ? 'Replace sentences' : 'Add sentences', exact: true }).click()
+      await page.getByTestId('prompt-editor-mode-sentence').click()
+      await expect(segments).toHaveText(mix[mode])
       await page.getByTestId('prompt-editor-undo').click()
       await expect(segments).toHaveText(original)
     }
   }
+
+  // A short source fills only the first slot and stays separate without punctuation.
+  for (let i = 0; i < 2; i++) {
+    await pickMix('starred', 'first-half', /Soft light/)
+    await page.getByRole('button', { name: 'Replace sentences', exact: true }).click()
+    await expect(segments).toHaveText(['Soft light', b, c, d])
+  }
   await page.getByTestId('prompt-editor-apply').click()
-  await expect(page.getByTestId('prompt-studio-example')).toHaveValue(mixes[4].expected.join(' '))
+  await expect(page.getByTestId('prompt-studio-example')).toHaveValue(`Soft light\n${[b, c, d].join(' ')}`)
 })
 
 /** Leave Prompt Studio and come back without a page reload (app state survives). */

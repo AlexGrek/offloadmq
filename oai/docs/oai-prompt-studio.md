@@ -77,12 +77,13 @@ pure functions in `lib/promptSegments.ts` (`splitSegments`, `replaceSegment`, `r
   appends one with the punctuation the mode expects. Deleting a sentence-closing phrase repairs the
   dangling comma (`a, b, c. Next` − `c.` → `a, b. Next`).
 - **Add prompt to mix** opens the Image Generation library on the Starred tab, with Recent also
-  available. Pick Start, Middle, End, First half, or Second half and select **Mix sentences**.
-  The editor alternates sentences from the matching regions of both prompts, starting with the
-  current prompt, and keeps the rest of the current prompt in order. Middle takes the earlier
-  center sentence for an even count, and the first half gets the extra sentence for an odd count.
-  A single-sentence prompt contributes that sentence in any position. The mix is one undo step
-  and uses sentence boundaries in either editor display mode.
+  available. Pick Start, Middle, End, First half, or Second half. **Replace sentences** swaps
+  matching sentences one for one, keeping any current sentences that have no match and skipping
+  extra sentences from the selected prompt. **Add sentences** keeps the current prompt and
+  interleaves the two regions, starting with the current prompt's first sentence in that region.
+  Middle takes the earlier center sentence for an even count, and the first half gets the extra
+  sentence for an odd count. A single-sentence prompt contributes that sentence in any position.
+  Each action is one undo step and uses sentence boundaries in either editor display mode.
 - Keyboard: ←/→ select, Enter edit, Delete/Backspace delete (selection moves on), Esc deselect then
   close, Ctrl/⌘+Z / Shift+Z undo/redo, Ctrl/⌘+Enter generate. **Plain text** mode edits the whole
   prompt in a textarea (one undo step). Reset restores the original prompt.
@@ -142,7 +143,7 @@ prompt-studio-{generate,edit,use-as-prompt} (replies), prompt-studio-user-{…} 
 prompt-studio-example-{…} (example field), prompt-studio-generate-{dialog,prompt,model,size-WxH,submit},
 prompt-studio-another,
 prompt-editor, prompt-editor-{segment-N,segment-toolbar,segment-edit,segment-delete,segment-input,
-segment-save,add,mix-add,mix-position,mix-apply,mode-sentence,mode-phrase,raw,undo,redo,reset,close,size-WxH,model,count,generate,
+segment-save,add,mix-add,mix-position,mix-apply,mix-insert,mode-sentence,mode-phrase,raw,undo,redo,reset,close,size-WxH,model,count,generate,
 notice,use,copy,apply,stats},
 imggen-prompt-studio-open, describe-prompt-studio-open
 (+ shared chat ids: chat-input, send-btn, new-chat-btn, chat-item-{id}, …)

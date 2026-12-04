@@ -8,6 +8,7 @@
 export type SegmentMode = 'sentence' | 'phrase'
 
 export type PromptMixPosition = 'start' | 'middle' | 'end' | 'first-half' | 'second-half'
+export type PromptMixMode = 'replace' | 'add'
 
 export type Segment = {
   /** Segment text, including its closing punctuation (`.`, `,` …). */
@@ -106,10 +107,10 @@ function sentenceRange(count: number, position: PromptMixPosition): [start: numb
   }
 }
 
-/** Alternate sentences in the matching regions, preserving the rest of the current prompt. */
-export function mixPromptSentences(current: string, added: string, position: PromptMixPosition): string {
+/** Replace matching sentence slots, or interleave both regions in add mode. */
+export function mixPromptSentences(current: string, other: string, position: PromptMixPosition, mode: PromptMixMode): string {
   const base = splitSegments(current.trim(), 'sentence')
-  const source = splitSegments(added.trim(), 'sentence')
+  const source = splitSegments(other.trim(), 'sentence')
   if (base.length === 0 || source.length === 0) return current
 
   const [start, end] = sentenceRange(base.length, position)
@@ -117,16 +118,23 @@ export function mixPromptSentences(current: string, added: string, position: Pro
   const baseRegion = base.slice(start, end)
   const sourceRegion = source.slice(sourceStart, sourceEnd)
   const mixed = base.slice(0, start)
-  for (let i = 0; i < Math.max(baseRegion.length, sourceRegion.length); i++) {
-    if (i < baseRegion.length) mixed.push(baseRegion[i])
-    if (i < sourceRegion.length) mixed.push(sourceRegion[i])
+  if (mode === 'replace') {
+    for (const [i, segment] of baseRegion.entries()) {
+      mixed.push({ text: sourceRegion[i]?.text ?? segment.text, sep: segment.sep })
+    }
+  } else {
+    for (let i = 0; i < Math.max(baseRegion.length, sourceRegion.length); i++) {
+      if (i < baseRegion.length) mixed.push(baseRegion[i])
+      if (i < sourceRegion.length) mixed.push(sourceRegion[i])
+    }
   }
   mixed.push(...base.slice(end))
 
   return mixed.map(({ text, sep }, index) => {
     if (index === mixed.length - 1) return text
-    // A newline keeps an unpunctuated segment separate even when it originally ended the prompt.
-    return text + (sep || (ENDS_SENTENCE.test(text) ? ' ' : '\n'))
+    // Unpunctuated sentences need a newline to stay separate from the next sentence.
+    if (!ENDS_SENTENCE.test(text) && !sep.includes('\n')) return text + '\n'
+    return text + (sep || ' ')
   }).join('')
 }
 
