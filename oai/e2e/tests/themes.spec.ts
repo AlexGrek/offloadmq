@@ -30,7 +30,18 @@ const html = (page: Page) =>
     ),
   }))
 
+const fixedOverlays = (page: Page) =>
+  page.evaluate(() =>
+    [document.documentElement, document.body].flatMap(el =>
+      (['::before', '::after'] as const).filter(pseudo => {
+        const s = getComputedStyle(el, pseudo)
+        return s.content !== 'none' && s.content !== 'normal' && s.position === 'fixed'
+      }),
+    ),
+  )
+
 test('theme drop-down switches named themes, keeps .dark in sync and persists', async ({ page, request }) => {
+  test.slow()
   const account = await register(request)
   await signIn(page, account.token)
   await page.goto('/app/dashboard')
@@ -81,6 +92,12 @@ test('theme drop-down switches named themes, keeps .dark in sync and persists', 
     ['abyss', true],
     ['prism', true],
     ['flux', true],
+    ['candy-pop', false],
+    ['citrus-zing', false],
+    ['memphis-pop', false],
+    ['hyperpop', true],
+    ['arcade-neon', true],
+    ['acid-berry', true],
     ['dark', true],
   ] as const) {
     await page.getByTestId('theme-picker').click()
@@ -92,7 +109,7 @@ test('theme drop-down switches named themes, keeps .dark in sync and persists', 
     seen.add(state.bg)
   }
   // Every theme paints a different background.
-  expect(seen.size).toBe(43)
+  expect(seen.size).toBe(49)
 
   await page.getByTestId('theme-picker').click()
   await page.getByTestId('theme-option-graphite').click()
@@ -102,6 +119,7 @@ test('theme drop-down switches named themes, keeps .dark in sync and persists', 
 })
 
 test('styled themes change radius, fonts and element looks', async ({ page, request }) => {
+  test.slow()
   const account = await register(request)
   await signIn(page, account.token)
   await page.goto('/app/dashboard')
@@ -142,6 +160,12 @@ test('styled themes change radius, fonts and element looks', async ({ page, requ
     ['win98-dark', { radius: '0rem', font: /Tahoma/, buttonRadius: '0px' }],
     ['magma', { radius: '0.9rem', font: /Geist/, buttonRadius: '11.52px' }],
     ['flux', { radius: '0.75rem', font: /Geist/, buttonRadius: '9.6px' }],
+    ['candy-pop', { radius: '1.15rem', font: /Nunito/, buttonRadius: '9999px' }],
+    ['citrus-zing', { radius: '1rem', font: /Fredoka/, buttonRadius: '12px' }],
+    ['memphis-pop', { radius: '0.75rem', font: /Bricolage Grotesque/, buttonRadius: '9.6px' }],
+    ['hyperpop', { radius: '1.05rem', font: /Nunito/, buttonRadius: '9999px' }],
+    ['arcade-neon', { radius: '0.5rem', font: /Chakra Petch/, buttonRadius: '6.4px' }],
+    ['acid-berry', { radius: '0.95rem', font: /Bricolage Grotesque/, buttonRadius: '12px' }],
   ] as const) {
     await page.getByTestId('theme-picker').click()
     await page.getByTestId(`theme-option-${id}`).click()
@@ -150,22 +174,15 @@ test('styled themes change radius, fonts and element looks', async ({ page, requ
     expect(state.radius).toBe(expected.radius)
     expect(state.font).toMatch(expected.font)
     expect(state.buttonRadius).toBe(expected.buttonRadius)
+    expect(await fixedOverlays(page), `${id} overlays content`).toEqual([])
   }
 
-  // No theme may lay a full-screen overlay over content: it would tint generated images.
-  for (const id of ['hacker-green', 'hacker-blue', 'hacker-white', 'win98', 'liquid-glass', 'aurora', 'synthwave', 'nebula', 'sherbet', 'lagoon', 'liquid-glass-dark', 'win8-dark', 'crimson', 'parry-hotter', 'aero', 'material', 'love', 'monokai', 'oai-hub', 'cyberpunk', 'minimal-light', 'minimal-dark', 'noir', 'apple-2', 'oaistation', 'lgbtq', 'malevich', 'fine-art', 'winxp', 'win98-dark', 'magma', 'abyss', 'prism', 'flux']) {
+  // No remaining styled theme may lay a full-screen overlay over content: it would tint generated images.
+  for (const id of ['hacker-blue', 'hacker-white', 'aurora', 'synthwave', 'nebula', 'sherbet', 'lagoon', 'crimson', 'abyss', 'prism']) {
     await page.getByTestId('theme-picker').click()
     await page.getByTestId(`theme-option-${id}`).click()
     await expect(page.getByTestId('theme-picker-menu')).toBeHidden()
-    const overlays = await page.evaluate(() =>
-      [document.documentElement, document.body].flatMap(el =>
-        (['::before', '::after'] as const).filter(pseudo => {
-          const s = getComputedStyle(el, pseudo)
-          return s.content !== 'none' && s.content !== 'normal' && s.position === 'fixed'
-        }),
-      ),
-    )
-    expect(overlays, `${id} overlays content`).toEqual([])
+    expect(await fixedOverlays(page), `${id} overlays content`).toEqual([])
   }
 
   // Back to a plain palette theme: the styled overrides are gone.
@@ -174,6 +191,121 @@ test('styled themes change radius, fonts and element looks', async ({ page, requ
   await expect(page.getByTestId('theme-picker-menu')).toBeHidden()
   expect(await look()).toEqual(base)
 })
+
+for (const [status, phase] of [['running', 'determinate'], ['pending', 'indeterminate']] as const) {
+  test(`dopamine themes customize ${phase} job progress bars and honor reduced motion`, async ({ page }) => {
+    const now = new Date(Date.now() - 4_000).toISOString()
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    )
+    let started = false
+    const job = () => ({
+      job_id: 'job-1',
+      status,
+      capability: 'onnx.bgremove.birefnet-general',
+      model: 'birefnet-general',
+      input_image_id: '100',
+      output_image_id: null,
+      input_image: {
+        image_id: '100', filename: 'hero.png', content_type: 'image/png', width: 64, height: 64,
+        size_bytes: 68, rescaled: false, reencoded: false, direction: 'input',
+      },
+      output_image: null,
+      options: {
+        format: 'png', background: 'transparent', crop: false, padding: 0,
+        refine_foreground: true, alpha_threshold: null, quality: null,
+      },
+      foreground_ratio: null,
+      stage: status === 'running' ? 'Processing' : null,
+      error: null,
+      offload_cap: 'onnx.bgremove.birefnet-general',
+      offload_task_id: 't-1',
+      started_at: status === 'running' ? now : null,
+      typical_runtime_seconds: 10,
+      created_at: now,
+      updated_at: now,
+    })
+
+    await page.addInitScript(() => {
+      localStorage.setItem('oai_token', 'test-token')
+      localStorage.setItem('oai_theme', 'candy-pop')
+    })
+    await page.route('**/api/**', async route => {
+      const { pathname } = new URL(route.request().url())
+      if (!pathname.startsWith('/api/')) return route.continue()
+      const method = route.request().method()
+      const json = (body: unknown, statusCode = 200) => route.fulfill({ status: statusCode, json: body })
+      if (pathname === '/api/admin/am_i_admin') return json({ is_admin: false })
+      if (pathname === '/api/me') {
+        return json({ id: 1, login: 'tester', google_id: null, created_at: now, used_storage_bytes: 0 })
+      }
+      if (pathname === '/api/progress/running') return json({ jobs: [] })
+      if (pathname === '/api/bg-remover/capabilities') {
+        return json({
+          capabilities: [{ base: 'onnx.bgremove.birefnet-general', model: 'birefnet-general', raw: 'onnx.bgremove.birefnet-general' }],
+          default_model: 'birefnet-general',
+        })
+      }
+      if (pathname === '/api/images/upload' && method === 'POST') {
+        return json({ image_id: '100', filename: 'hero.png', content_type: 'image/png', width: 64, height: 64, size_bytes: 68, rescaled: false, reencoded: false })
+      }
+      if (pathname === '/api/bg-remover/jobs' && method === 'POST') {
+        started = true
+        return json({ job_id: 'job-1', status: 'submitted' }, 201)
+      }
+      if (pathname === '/api/bg-remover/jobs' && method === 'GET') {
+        return json(started ? [job()] : [])
+      }
+      if (/^\/api\/bg-remover\/jobs\/job-1(\/poll)?$/.test(pathname)) {
+        return json(job())
+      }
+      if (pathname.startsWith('/api/images/files/')) {
+        return route.fulfill({ status: 200, contentType: 'image/png', body: png })
+      }
+      return json({})
+    })
+
+    await page.goto('/app/bg-remover')
+    await page.getByTestId('bgremover-input-file-input').setInputFiles([{ name: 'hero.png', mimeType: 'image/png', buffer: png }])
+    await page.getByTestId('bgremover-submit').click()
+
+    const bar = page.getByTestId('imggen-progress-bar')
+    await expect(bar).toHaveAttribute('data-progress-phase', phase)
+
+    for (const [id, expectedHeight, expectedAnim] of [
+      ['candy-pop', '16px', 'dp-candy-barber'],
+      ['citrus-zing', '16px', 'dp-citrus-fizz'],
+      ['memphis-pop', '18px', 'dp-memphis-march'],
+      ['hyperpop', '16px', 'dp-hyper-beam'],
+      ['arcade-neon', '18px', 'dp-arcade-glint'],
+      ['acid-berry', '16px', 'dp-berry-flow'],
+    ] as const) {
+      await page.getByTestId('theme-picker').click()
+      await page.getByTestId(`theme-option-${id}`).click()
+      await expect(page.getByTestId('theme-picker-menu')).toBeHidden()
+
+      const look = await bar.evaluate(el => {
+        const track = el.querySelector<HTMLElement>('[data-slot="job-progress-track"]')!
+        const inner = el.querySelector<HTMLElement>('[data-slot="job-progress-fill"], [data-slot="job-progress-sweep"]')!
+        return {
+          height: getComputedStyle(track).height,
+          anim: getComputedStyle(inner).animationName,
+          bg: getComputedStyle(inner).backgroundImage,
+        }
+      })
+      expect(look.height, `${id} track height`).toBe(expectedHeight)
+      expect(look.anim, `${id} animation`).toBe(expectedAnim)
+      expect(look.bg, `${id} gradient`).toContain('gradient')
+    }
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const reducedAnim = await bar.evaluate(el =>
+      getComputedStyle(el.querySelector<HTMLElement>('[data-slot="job-progress-fill"], [data-slot="job-progress-sweep"]')!).animationName,
+    )
+    expect(reducedAnim).toBe('none')
+  })
+}
 
 test('theme list stays on screen and scrolls on a short viewport', async ({ page, request }) => {
   const account = await register(request)

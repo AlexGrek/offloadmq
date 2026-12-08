@@ -27,6 +27,8 @@
 @import "./themes/gradient-progress.css";
 @import "./themes/winxp.css";
 @import "./themes/flux.css";
+@import "./themes/dopamine.css";
+@import "./themes/dopamine-progress.css";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -46,6 +46,9 @@ export const THEMES = [
   { id: 'malevich', label: 'Malevich', emoji: '⬛', mode: 'light', swatch: ['#f1ece1', '#d7261e'] },
   { id: 'fine-art', label: 'Fine Art', emoji: '🖼️', mode: 'light', swatch: ['#f1ece2', '#6e1a2a'] },
   { id: 'lagoon', label: 'Lagoon', emoji: '🏝️', mode: 'light', swatch: ['oklch(0.86 0.12 175)', 'oklch(0.55 0.15 235)'] },
+  { id: 'candy-pop', label: 'Candy Pop', emoji: '🍬', mode: 'light', swatch: ['#fff5fa', '#e6197d'] },
+  { id: 'citrus-zing', label: 'Citrus Zing', emoji: '🍋', mode: 'light', swatch: ['#f9ffe6', '#e85304'] },
+  { id: 'memphis-pop', label: 'Memphis Pop', emoji: '🛼', mode: 'light', swatch: ['#f4f7ff', '#2952ff'] },
   { id: 'dark', label: 'Dark', emoji: '🌑', mode: 'dark', swatch: ['oklch(0.145 0 0)', 'oklch(0.922 0 0)'] },
   { id: 'graphite', label: 'Graphite', emoji: '🪨', mode: 'dark', swatch: ['oklch(0.3 0 0)', 'oklch(0.85 0 0)'] },
   { id: 'midnight', label: 'Midnight', emoji: '🌌', mode: 'dark', swatch: ['oklch(0.2 0.04 265)', 'oklch(0.7 0.14 250)'] },
@@ -72,6 +75,9 @@ export const THEMES = [
   { id: 'abyss', label: 'Abyss', emoji: '🐙', mode: 'dark', swatch: ['oklch(0.45 0.15 260)', 'oklch(0.82 0.13 200)'] },
   { id: 'prism', label: 'Prism', emoji: '🔺', mode: 'dark', swatch: ['oklch(0.8 0.15 320)', 'oklch(0.82 0.16 145)'] },
   { id: 'flux', label: 'Flux', emoji: '🌀', mode: 'dark', swatch: ['#0d1030', '#ff8a75'] },
+  { id: 'hyperpop', label: 'Hyperpop', emoji: '⚡', mode: 'dark', swatch: ['#110822', '#ff2df0'] },
+  { id: 'arcade-neon', label: 'Arcade Neon', emoji: '🕹️', mode: 'dark', swatch: ['#0b0d26', '#08f7fe'] },
+  { id: 'acid-berry', label: 'Acid Berry', emoji: '🫐', mode: 'dark', swatch: ['#170a1c', '#c8ff00'] },
 ] as const satisfies readonly ThemeDef[]
 
 export type ThemeId = (typeof THEMES)[number]['id']
