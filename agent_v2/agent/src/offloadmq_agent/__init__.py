@@ -4,11 +4,13 @@ This library is intentionally orchestration-free: it provides the HTTP client,
 the executor registry, capability detection, and the data models. The polling
 loop, settings, task store and parallel execution live in `offloadmq_core`.
 """
+from offloadmq_agent import meipass_keepalive
 from offloadmq_agent.tls import ensure_ca_bundle
 
 # Must run before anything imports aiohttp: aiohttp.connector builds its default
 # verified SSL context at import time, so a later SSL_CERT_FILE is never seen.
 ensure_ca_bundle()
+meipass_keepalive.start()
 
 import offloadmq_agent.exec  # noqa: E402,F401  — registers built-in executors
 from offloadmq_agent.client import OffloadMQClient, OffloadMQError  # noqa: E402
