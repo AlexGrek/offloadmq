@@ -26,6 +26,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import subprocess
 import sys
 import threading
@@ -360,14 +361,24 @@ class ComfyProcessManager:
         # sometimes assume CWD is the repo root.
         cwd = main_py.parent
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+        if sys.platform == "darwin":
+            # LaunchAgent / Finder-launched .app bundles get a minimal PATH
+            # (/usr/bin:/bin:/usr/sbin:/sbin); custom nodes may need Homebrew/local tools.
+            path_parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+            for extra in ("/opt/homebrew/bin", "/usr/local/bin"):
+                if extra not in path_parts and Path(extra).is_dir():
+                    path_parts.append(extra)
+            env["PATH"] = os.pathsep.join(path_parts)
         kwargs: dict[str, Any] = {}
         if sys.platform == "win32":
             kwargs["creationflags"] = (
                 subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
             )
+            cmd_str = subprocess.list2cmdline(cmd)
         else:
             kwargs["start_new_session"] = True
-        self._log(f"[comfy] launching: {subprocess.list2cmdline(cmd)}")
+            cmd_str = shlex.join(cmd)
+        self._log(f"[comfy] launching: {cmd_str}")
         # Truncated per launch; the child owns the handle from here on.
         with open(self._log_path, "wb") as out:
             popen = subprocess.Popen(
@@ -584,7 +595,8 @@ def _desktop_data_dir() -> Path:
 def _venv_python(root: Path) -> Path:
     if sys.platform == "win32":
         return root / ".venv" / "Scripts" / "python.exe"
-    return root / ".venv" / "bin" / "python"
+    py3 = root / ".venv" / "bin" / "python3"
+    return py3 if py3.is_file() else root / ".venv" / "bin" / "python"
 
 
 def detect_desktop_install() -> dict[str, Any] | None:

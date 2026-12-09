@@ -149,6 +149,44 @@ def test_detect_without_desktop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     assert detect_desktop_install() is None
 
 
+def test_venv_python_prefers_python3_on_posix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(comfy_process.sys, "platform", "darwin")
+    bin_dir = tmp_path / ".venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    py = bin_dir / "python"
+    py3 = bin_dir / "python3"
+    py.write_text("")
+    assert comfy_process._venv_python(tmp_path) == py
+    py3.write_text("")
+    assert comfy_process._venv_python(tmp_path) == py3
+
+
+def test_spawn_adds_homebrew_path_on_darwin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if sys.platform != "darwin":
+        pytest.skip("macOS-only PATH behavior")
+    out_path = tmp_path / "path.txt"
+    script = (
+        "import os\n"
+        f"open({str(out_path)!r}, 'w').write(os.environ.get('PATH', ''))\n"
+    )
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    h = Harness(tmp_path, script, ready=False)
+    _patch_probe(monkeypatch, h)
+    h.mgr.start()
+    try:
+        assert _wait_for(lambda: out_path.exists() and out_path.read_text() != "")
+        parts = out_path.read_text().split(":")
+        for extra in ("/opt/homebrew/bin", "/usr/local/bin"):
+            if Path(extra).is_dir():
+                assert extra in parts
+    finally:
+        h.mgr.shutdown()
+
+
 # ---------------------------------------------------------------------------
 # Lifecycle against real processes
 # ---------------------------------------------------------------------------

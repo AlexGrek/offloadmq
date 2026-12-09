@@ -32,6 +32,9 @@ function uptime(startedAt: string | null): string | null {
 /** Quote an argv element for display only. */
 const shown = (a: string) => (/[\s"]/.test(a) ? `"${a}"` : a);
 
+const isWindows =
+  typeof navigator !== "undefined" && /Win/i.test(navigator.platform || navigator.userAgent);
+
 /** Agent-managed local ComfyUI: launch config, lifecycle buttons, output tail. */
 export function ComfyServerCard({
   url,
@@ -229,7 +232,11 @@ export function ComfyServerCard({
             <Label>Python executable</Label>
             <Input
               value={python}
-              placeholder="C:\ComfyUI\.venv\Scripts\python.exe"
+              placeholder={
+                isWindows
+                  ? "C:\\ComfyUI\\.venv\\Scripts\\python.exe"
+                  : "/Users/you/Documents/ComfyUI/.venv/bin/python3"
+              }
               onChange={(e) => { setPython(e.target.value); setDirty(true); }}
             />
           </div>
@@ -237,7 +244,11 @@ export function ComfyServerCard({
             <Label>ComfyUI main.py</Label>
             <Input
               value={mainPy}
-              placeholder="C:\ComfyUI\main.py"
+              placeholder={
+                isWindows
+                  ? "C:\\ComfyUI\\main.py"
+                  : "/Users/you/ComfyUI-Installs/ComfyUI/ComfyUI/main.py"
+              }
               onChange={(e) => { setMainPy(e.target.value); setDirty(true); }}
             />
           </div>
@@ -251,7 +262,11 @@ export function ComfyServerCard({
             <textarea
               className="border-input bg-transparent dark:bg-input/30 min-h-24 w-full rounded-md border px-3 py-2 font-mono text-xs shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
               value={args}
-              placeholder={"--base-directory\nC:\\AI\n--enable-manager"}
+              placeholder={
+                isWindows
+                  ? "--base-directory\nC:\\AI\n--enable-manager"
+                  : "--base-directory\n/Users/you/Documents/ComfyUI\n--enable-manager"
+              }
               onChange={(e) => { setArgs(e.target.value); setDirty(true); }}
             />
           </div>
