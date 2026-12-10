@@ -704,6 +704,7 @@ async fn submit(
                     seed: p.seed,
                     workflow: Some(p.workflow.clone()),
                     input_image_id: step.input_image_id.clone(),
+                    input_mask_id: None,
                     data_preparation: None,
                     rescale: None,
                     video_length: None,

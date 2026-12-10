@@ -660,6 +660,16 @@ def _resolve_images(graph: Graph, live: set[str], task_type: str) -> tuple[dict[
     params: dict[str, list[Target]] = {}
     notes: Notes = {}
 
+    if task_type in ("img2img", "inpaint"):
+        mask_nodes = [
+            nid for nid in load_nodes
+            if _class_of(graph, nid) == "LoadImageMask" and _inputs(graph, nid).get("channel") == "red"
+        ]
+        if len(mask_nodes) == 1 and any(nid not in mask_nodes for nid in load_nodes):
+            mask_node = mask_nodes[0]
+            params["input_mask"] = [(mask_node, "image")]
+            load_nodes.remove(mask_node)
+
     if not load_nodes:
         notes["input_image"] = "no LoadImage node in the live subgraph"
         params["input_image"] = []

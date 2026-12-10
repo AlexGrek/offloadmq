@@ -252,6 +252,30 @@ pub fn process_cutout(bytes: Vec<u8>) -> Result<ProcessedImage, AppError> {
     })
 }
 
+/// Normalize orientation for a source image without changing its pixel dimensions
+/// or introducing JPEG compression. Masks and composited outputs are already PNG.
+pub async fn process_inpainting_png(
+    bytes: Vec<u8>,
+    normalize_source: bool,
+) -> Result<ProcessedImage, AppError> {
+    blocking(move || {
+        if bytes.is_empty() || bytes.len() > MAX_UPLOAD_BYTES {
+            return Err(AppError::BadRequest("expected an image up to 32MB".into()));
+        }
+        let bytes = if normalize_source {
+            let input = TempFile::write(&bytes, ".bin")?;
+            vips_thumbnail_png(&input.0, NO_MAX_EDGE)?
+        } else {
+            bytes
+        };
+        if !is_png_magic(&bytes) {
+            return Err(AppError::BadRequest("expected a PNG".into()));
+        }
+        process_cutout(bytes)
+    })
+    .await
+}
+
 /// Whether stored images of this content type may carry transparency — i.e. must be
 /// served as stored rather than transcoded to JPEG.
 pub fn preserves_alpha(content_type: &str) -> bool {

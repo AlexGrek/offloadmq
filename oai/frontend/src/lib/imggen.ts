@@ -441,6 +441,7 @@ export interface ApplyPipelineToNewFormHandlers {
   setOriginalResolution: (v: boolean) => void
   setKeepProportions: (v: boolean) => void
   setUploadedInput: (v: UploadedImage | null) => void
+  setSavedMask: (sourceId: string | null | undefined, maskId: string | null | undefined) => void
   setInputPreviewUrl: (v: string | null) => void
   setExternalResize: (v: boolean) => void
   setHighPriority: (v: boolean) => void
@@ -468,6 +469,7 @@ export function pipelineParamsFromStored(stored: Record<string, unknown>): Image
   const height = Number(nested?.height ?? stored.height ?? 1024)
   const seedRaw = nested?.seed ?? stored.seed
   const inputRaw = nested?.input_image_id ?? stored.input_image_id
+  const maskRaw = nested?.input_mask_id
   return {
     capability: String(nested?.capability ?? stored.capability ?? ''),
     prompt: String(nested?.prompt ?? stored.prompt ?? ''),
@@ -483,6 +485,7 @@ export function pipelineParamsFromStored(stored: Record<string, unknown>): Image
     seed: seedRaw != null && seedRaw !== '' ? Number(seedRaw) : null,
     workflow: workflowToMode(workflowRaw),
     input_image_id: inputRaw != null && inputRaw !== '' ? String(inputRaw) : null,
+    input_mask_id: typeof maskRaw === 'string' ? maskRaw : null,
     data_preparation: (nested?.data_preparation ??
       null) as ImagePipelineParams['data_preparation'],
     rescale: (nested?.rescale ?? null) as ImagePipelineParams['rescale'],
@@ -564,6 +567,7 @@ function applyPipelineParamsCore(
   handlers.setVideoLength(String(p.video_length ?? DEFAULT_VIDEO_LENGTH))
   handlers.rescaleUserEditedRef.current = true
   handlers.setRescale(rescaleFromParams(p.rescale))
+  handlers.setSavedMask(p.input_image_id, p.input_mask_id)
   if (inputFile) {
     handlers.setUploadedInput(uploadedInputFromJobFile(inputFile))
     handlers.setInputPreviewUrl(imagePreviewUrl ?? null)

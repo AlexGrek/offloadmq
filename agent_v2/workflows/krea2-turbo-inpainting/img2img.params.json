@@ -1,0 +1,26 @@
+{
+  "prompt": [
+    [
+      "5",
+      "text"
+    ]
+  ],
+  "seed": [
+    [
+      "9",
+      "seed"
+    ]
+  ],
+  "input_image": [
+    [
+      "1",
+      "image"
+    ]
+  ],
+  "input_mask": [
+    [
+      "13",
+      "image"
+    ]
+  ]
+}

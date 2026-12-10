@@ -214,6 +214,7 @@ pub(super) async fn reconcile_video(state: &AppState, job: &mut movie::MovieJob)
                 seed: None,
                 workflow: Some(workflow.to_string()),
                 input_image_id: frame_id.map(|id| id.to_string()),
+                input_mask_id: None,
                 data_preparation: None,
                 rescale: None,
                 video_length: Some(job.scene_length),

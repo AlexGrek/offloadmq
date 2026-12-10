@@ -63,6 +63,8 @@ pub struct ImagePipelineParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_image_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_mask_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_preparation: Option<HashMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rescale: Option<RescaleParams>,
@@ -114,6 +116,7 @@ impl ImagePipelineParams {
             seed: job.seed,
             workflow: job.workflow.clone(),
             input_image_id: job.input_image_id.map(|id| id.to_string()),
+            input_mask_id: None,
             data_preparation: None,
             video_length: None,
             // Predates the option, so it can never have been used.

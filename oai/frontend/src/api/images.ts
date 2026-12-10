@@ -39,6 +39,7 @@ export interface ImagePipelineParams {
   seed?: number | null
   workflow: 'txt2img' | 'img2img' | 'txt2video' | 'img2video'
   input_image_id?: string | null
+  input_mask_id?: string | null
   data_preparation?: Record<string, string> | null
   rescale?: ImagePipelineRescaleParams | null
   video_length?: number | null
@@ -65,6 +66,7 @@ export interface StartImageJobRequest {
   seed?: number | null
   workflow?: 'txt2img' | 'img2img' | 'txt2video' | 'img2video'
   input_image_id?: string | null
+  input_mask_id?: string | null
   /** OffloadMQ dataPreparation (glob → action), e.g. `{ "*": "scale/768x768" }`. */
   data_preparation?: Record<string, string> | null
   /** UI rescale state at submit time (img2img). */
@@ -199,10 +201,10 @@ export interface ImgGenCapability {
   usage_count: number // times used in the requesting user's last 20 runs
 }
 
-export function uploadImage(token: string, file: File): Promise<UploadedImage> {
+export function uploadImage(token: string, file: File, kind?: 'inpaint_source' | 'mask'): Promise<UploadedImage> {
   const form = new FormData()
   form.append('file', file)
-  return request('/api/images/upload', token, { method: 'POST', body: form })
+  return request(kind ? `/api/images/upload?kind=${kind}` : '/api/images/upload', token, { method: 'POST', body: form })
 }
 
 export function startImageJob(token: string, payload: StartImageJobRequest, signal?: AbortSignal): Promise<StartImageJobResponse> {

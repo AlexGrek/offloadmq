@@ -105,6 +105,11 @@ def _param_ui_txt_base_rows() -> list[dict[str, str]]:
         {"key": "seed", "label": "Random seed", "help": "payload.seed"},
     ]
 
+_INPUT_MASK_ROW = {
+    "key": "input_mask",
+    "label": "Inpainting mask",
+    "help": "payload.input_mask (white-on-black PNG bucket file; target LoadImageMask.image)",
+}
 
 _PARAM_UI_ROWS: dict[str, list[dict[str, str]]] = {
     "txt2img": _param_ui_txt_base_rows(),
@@ -115,6 +120,7 @@ _PARAM_UI_ROWS: dict[str, list[dict[str, str]]] = {
             "label": "Input image (main)",
             "help": "payload.input_image (bucket file)",
         },
+        _INPUT_MASK_ROW,
     ],
     "inpaint": _param_ui_txt_base_rows()
     + [
@@ -123,6 +129,7 @@ _PARAM_UI_ROWS: dict[str, list[dict[str, str]]] = {
             "label": "Input image (main)",
             "help": "payload.input_image (bucket file)",
         },
+        _INPUT_MASK_ROW,
     ],
     "outpaint": _param_ui_txt_base_rows()
     + [

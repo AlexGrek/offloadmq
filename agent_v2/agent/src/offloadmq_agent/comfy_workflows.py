@@ -20,6 +20,23 @@ BUNDLE_VERSION = 1
 WF_SAFE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 PARAM_FIELD_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
+# Known built-in mask ports. ComfyUI validates the full node schema at /prompt,
+# including links to nodes supplied by extensions.
+_MASK_INPUT_NODES = frozenset({
+    "SetLatentNoiseMask", "ImageCompositeMasked", "VAEEncodeForInpaint",
+    "InpaintModelConditioning", "MaskToImage", "InvertMask", "GrowMask",
+})
+_BUILTIN_OUTPUT_TYPES = {
+    "LoadImage": ("IMAGE", "MASK"),
+    "LoadImageMask": ("MASK",),
+    "ImageToMask": ("MASK",),
+    "MaskToImage": ("IMAGE",),
+    "SolidMask": ("MASK",),
+    "InvertMask": ("MASK",),
+    "GrowMask": ("MASK",),
+    "ImageCompositeMasked": ("IMAGE",),
+}
+
 # Namespaced capability prefixes — workflows live in a subdirectory with this name.
 NAMESPACED_PREFIXES: tuple[str, ...] = ("txt2music", "img-utils")
 
@@ -109,12 +126,26 @@ def validate_graph(graph: Any) -> None:
             if not isinstance(inputs, dict):
                 raise ValueError(f"node {nid!r} inputs must be an object")
             for in_key, in_val in inputs.items():
+                expects_mask = in_key == "mask" and node["class_type"] in _MASK_INPUT_NODES
+                if expects_mask and not is_wire(in_val):
+                    raise ValueError(f"node {nid!r} input {in_key!r}: expected a MASK link")
                 if is_wire(in_val):
                     src = str(in_val[0])
                     if src not in node_ids:
                         raise ValueError(
                             f"node {nid!r} input {in_key!r}: wire source {src!r} missing from graph"
                         )
+                    slot = in_val[1]
+                    if isinstance(slot, bool) or slot < 0:
+                        raise ValueError(f"node {nid!r} input {in_key!r}: invalid output slot {slot!r}")
+                    source_node = graph[src]
+                    if expects_mask and isinstance(source_node, dict):
+                        source_class = source_node.get("class_type")
+                        outputs = _BUILTIN_OUTPUT_TYPES.get(source_class) if isinstance(source_class, str) else None
+                        if outputs is not None and (slot >= len(outputs) or outputs[slot] != "MASK"):
+                            raise ValueError(
+                                f"node {nid!r} input {in_key!r}: {src!r} slot {slot} does not output MASK"
+                            )
 
 
 def validate_param_map(params: Any) -> None:

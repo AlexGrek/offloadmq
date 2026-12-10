@@ -3,6 +3,17 @@
 
 use super::*;
 
+const INPAINT_CAPABILITY: &str = "imggen.krea2-turbo-inpainting";
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageUploadKind {
+    #[default]
+    Standard,
+    InpaintSource,
+    Mask,
+}
+
 /// Input contract for starting a generation job (the service's command type).
 #[derive(Deserialize)]
 pub struct StartJobParams {
@@ -17,6 +28,7 @@ pub struct StartJobParams {
     pub seed: Option<i64>,
     pub workflow: Option<String>,
     pub input_image_id: Option<String>,
+    pub input_mask_id: Option<String>,
     /// OffloadMQ `dataPreparation` map (glob mask → action), applied to input bucket files.
     pub data_preparation: Option<HashMap<String, String>>,
     /// UI rescale controls snapshot (img2img); stored in pipeline params for "edit prompt".
@@ -59,12 +71,40 @@ pub async fn upload_input_image(
     bytes: Vec<u8>,
     content_type: String,
 ) -> Result<image_generation::ImageFile, AppError> {
-    storage::operator(state)?;
-    let processed = image_processing::process_upload_async(bytes, Some(content_type)).await?;
+    upload_image(state, user_id, filename, bytes, content_type, ImageUploadKind::Standard).await
+}
 
+pub async fn upload_image(
+    state: &AppState,
+    user_id: i64,
+    filename: String,
+    bytes: Vec<u8>,
+    content_type: String,
+    kind: ImageUploadKind,
+) -> Result<image_generation::ImageFile, AppError> {
+    storage::operator(state)?;
     let image_id = state.next_id();
-    let storage_path =
-        image_paths::main_image_path(user_id, image_paths::MainImage::Input, image_id);
+    let slot = image_paths::MainImage::Input;
+    let (processed, filename, source, storage_path) = match kind {
+        ImageUploadKind::Standard => (
+            image_processing::process_upload_async(bytes, Some(content_type)).await?,
+            filename,
+            "upload",
+            image_paths::main_image_path(user_id, slot, image_id),
+        ),
+        ImageUploadKind::InpaintSource => (
+            image_processing::process_inpainting_png(bytes, true).await?,
+            image_processing::jpeg_filename(&filename).trim_end_matches(".jpg").to_owned() + ".png",
+            "upload",
+            image_paths::main_png_path(user_id, slot, image_id),
+        ),
+        ImageUploadKind::Mask => (
+            image_processing::process_inpainting_png(bytes, false).await?,
+            format!("mask-{image_id}.png"),
+            "inpaint_mask",
+            image_paths::main_png_path(user_id, slot, image_id),
+        ),
+    };
     store_image(
         state,
         StoredImageSpec {
@@ -72,7 +112,7 @@ pub async fn upload_input_image(
             user_id,
             job_id: None,
             direction: "input",
-            source: "upload",
+            source,
             storage_path: &storage_path,
             filename: &filename,
             offload_bucket_uid: None,
@@ -151,9 +191,11 @@ pub async fn validate_request(
         return Err(AppError::Forbidden);
     }
     validate_start_job(req, &resolve_workflow(req))?;
-    if let Some(id) = parse_input_image_id(req)? {
-        get_owned_input_file(state, id, user_id).await?;
-    }
+    let input = match parse_input_image_id(req)? {
+        Some(id) => Some(get_owned_input_file(state, id, user_id).await?),
+        None => None,
+    };
+    get_input_mask(state, user_id, req, input.as_ref()).await?;
     Ok(())
 }
 
@@ -202,6 +244,9 @@ async fn start_job_internal(
     storage::operator(state)?;
     if let Some(upscale) = &upscale {
         upscale.validate()?;
+        if req.input_mask_id.is_some() {
+            return Err(AppError::BadRequest("inpainting requires original resolution".into()));
+        }
         if !matches!(resolve_workflow(&req).as_str(), "txt2img" | "img2img") {
             return Err(AppError::BadRequest(
                 "upscale supports txt2img and img2img only".into(),
@@ -216,6 +261,7 @@ async fn start_job_internal(
     };
     let workflow = resolve_workflow(&req);
     validate_start_job(&req, &workflow)?;
+    let mask = get_input_mask(state, user_id, &req, input.as_ref()).await?;
 
     let mut req = req;
     default_prompt_template(&mut req);
@@ -300,11 +346,14 @@ async fn start_job_internal(
     .await?;
 
     let input_bucket_uid = match &input {
-        Some(input) => Some(stage_input_image(state, &client, job_id, input).await?),
+        Some(input) => Some(stage_input_image(state, &client, job_id, input, mask.as_ref()).await?),
         None => None,
     };
 
-    let payload = build_submit_payload(&req, &workflow, input.as_ref());
+    let mut payload = build_submit_payload(&req, &workflow, input.as_ref());
+    if let (Some(mask), Some(input)) = (&mask, &input) {
+        payload["input_mask"] = serde_json::json!(mask_bucket_filename(mask, input));
+    }
     let data_prep = data_preparation_map(&req.data_preparation);
     let (task_id, submit_payload) = client
         .submit_img_task_at_priority(
@@ -382,7 +431,42 @@ pub(super) fn validate_start_job(req: &StartJobParams, workflow: &str) -> Result
             "{workflow} requires input_image_id"
         )));
     }
+    if req.capability == INPAINT_CAPABILITY && req.input_mask_id.is_none() {
+        return Err(AppError::BadRequest("inpainting requires input_mask_id".into()));
+    }
+    if req.input_mask_id.is_some() {
+        if workflow != "img2img" {
+            return Err(AppError::BadRequest("input_mask_id requires img2img".into()));
+        }
+        if req.external_resize || req.data_preparation.as_ref().is_some_and(|p| !p.is_empty()) {
+            return Err(AppError::BadRequest("inpainting requires original resolution".into()));
+        }
+    }
     Ok(())
+}
+
+async fn get_input_mask(
+    state: &AppState,
+    user_id: i64,
+    req: &StartJobParams,
+    input: Option<&image_generation::ImageFile>,
+) -> Result<Option<image_generation::ImageFile>, AppError> {
+    let Some(mask_id) = req.input_mask_id.as_deref() else {
+        return Ok(None);
+    };
+    let mask_id = mask_id.parse().map_err(|_| AppError::BadRequest("invalid input_mask_id".into()))?;
+    let mask = get_owned_input_file(state, mask_id, user_id).await?;
+    let input = input.ok_or_else(|| AppError::BadRequest("inpainting requires input_image_id".into()))?;
+    if mask.source != "inpaint_mask" || mask.content_type != "image/png" {
+        return Err(AppError::BadRequest("input_mask_id must reference a PNG mask upload".into()));
+    }
+    if !input.content_type.starts_with("image/")
+        || (req.width, req.height) != (input.stored_width, input.stored_height)
+        || (mask.stored_width, mask.stored_height) != (input.stored_width, input.stored_height)
+    {
+        return Err(AppError::BadRequest("source and mask must use the same original resolution".into()));
+    }
+    Ok(Some(mask))
 }
 
 pub(super) fn is_video_workflow(workflow: &str) -> bool {
@@ -410,6 +494,7 @@ pub(super) fn start_params_from_pipeline(p: &ImagePipelineParams) -> StartJobPar
         seed: p.seed,
         workflow: Some(p.workflow.clone()),
         input_image_id: p.input_image_id.clone(),
+        input_mask_id: p.input_mask_id.clone(),
         data_preparation: p.data_preparation.clone(),
         rescale: p.rescale.clone(),
         video_length: p.video_length,
@@ -436,6 +521,7 @@ pub(super) fn build_pipeline_params(
         seed: req.seed,
         workflow: workflow.to_string(),
         input_image_id: input_image_id.map(|id| id.to_string()),
+        input_mask_id: req.input_mask_id.clone(),
         data_preparation: req.data_preparation.clone(),
         rescale: req.rescale.clone(),
         video_length: req.video_length,
@@ -497,10 +583,17 @@ pub(super) async fn stage_input_image(
     client: &OffloadImageClient,
     job_id: i64,
     input: &image_generation::ImageFile,
+    mask: Option<&image_generation::ImageFile>,
 ) -> Result<String, AppError> {
-    let bytes = storage::read(storage::operator(state)?, &input.storage_path).await?;
+    let op = storage::operator(state)?;
+    let bytes = storage::read(op, &input.storage_path).await?;
+    let mask_bytes = match mask {
+        Some(mask) => Some(storage::read(op, &mask.storage_path).await?),
+        None => None,
+    };
     let bucket = client.create_bucket(true).await?;
-    let upload = client
+    let staged = async {
+        let upload = client
         .upload_bucket_file(
             &bucket.bucket_uid,
             bytes,
@@ -508,7 +601,12 @@ pub(super) async fn stage_input_image(
             &input.content_type,
         )
         .await?;
-    record_event(
+        if let (Some(mask), Some(bytes)) = (mask, mask_bytes) {
+            client.upload_bucket_file(
+                &bucket.bucket_uid, bytes, &mask_bucket_filename(mask, input), &mask.content_type
+            ).await?;
+        }
+        record_event(
         state,
         job_id,
         "offload.input.upload",
@@ -518,8 +616,24 @@ pub(super) async fn stage_input_image(
             bucket.bucket_uid, upload.file_uid
         )),
     )
-    .await?;
+        .await
+    }.await;
+    if let Err(error) = staged {
+        let _ = client.delete_bucket(&bucket.bucket_uid).await;
+        return Err(error);
+    }
     Ok(bucket.bucket_uid)
+}
+
+fn mask_bucket_filename(
+    mask: &image_generation::ImageFile,
+    input: &image_generation::ImageFile,
+) -> String {
+    if mask.filename.eq_ignore_ascii_case(&input.filename) {
+        format!("inpaint-{}", mask.filename)
+    } else {
+        mask.filename.clone()
+    }
 }
 
 pub(super) fn data_preparation_map(

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::{
     Json,
-    extract::{Multipart, Path, State},
+    extract::{Multipart, Path, Query, State},
     http::{HeaderValue, StatusCode},
     response::IntoResponse,
 };
@@ -15,7 +15,7 @@ use crate::{
     offload::image_tasks::ImageTaskPriority,
     services::{
         external_resize,
-        image_jobs::{self, JobDetail, StartJobParams},
+        image_jobs::{self, ImageUploadKind, JobDetail, StartJobParams},
         image_pipeline_params::{ImagePipelineParams, UpscaleParams},
         image_processing,
     },
@@ -222,14 +222,21 @@ pub struct JobEvent {
     pub created_at: String,
 }
 
+#[derive(Deserialize)]
+pub struct UploadOptions {
+    #[serde(default)]
+    kind: ImageUploadKind,
+}
+
 pub async fn upload_input_image(
     State(state): State<Arc<AppState>>,
     AuthenticatedUser(user_id): AuthenticatedUser,
+    Query(options): Query<UploadOptions>,
     multipart: Multipart,
 ) -> Result<impl IntoResponse, AppError> {
     let (filename, bytes, content_type) = read_upload(multipart).await?;
     let file =
-        image_jobs::upload_input_image(&state, user_id, filename, bytes, content_type).await?;
+        image_jobs::upload_image(&state, user_id, filename, bytes, content_type, options.kind).await?;
     Ok((
         StatusCode::CREATED,
         Json(UploadResponse {

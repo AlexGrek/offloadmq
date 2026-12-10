@@ -180,6 +180,7 @@ pub async fn start(state: &AppState, user: i64, params: Params) -> Result<i64, A
                 seed: params.seed,
                 workflow: Some("txt2img".into()),
                 input_image_id: None,
+                input_mask_id: None,
                 data_preparation: None,
                 rescale: None,
                 video_length: None,

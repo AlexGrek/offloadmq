@@ -412,6 +412,7 @@ async fn generate(ctx: &ToolContext, a: GenerateArgs) -> Result<ToolOutput, AppE
             seed: a.seed.filter(|s| *s != 0).map(|s| s + i64::from(i)),
             workflow: Some(workflow.clone()),
             input_image_id: input.as_ref().map(|f| f.id.to_string()),
+            input_mask_id: None,
             data_preparation: None,
             rescale: None,
             video_length: None,

@@ -78,6 +78,11 @@ def run_comfy_image_task(
             )
 
         graph, param_map = load_workflow_template(workflow_name, task_type, namespace=namespace)
+        accepts_mask = bool(param_map.get("input_mask"))
+        if accepts_mask and not payload.get("input_mask"):
+            raise ValueError("This workflow requires an input_mask bucket file")
+        if not accepts_mask and payload.get("input_mask"):
+            raise ValueError("This workflow does not have an input_mask mapping")
         inject_values = build_injection_values(payload, task_type, data_path)
         graph = inject_params(graph, param_map, inject_values)
 

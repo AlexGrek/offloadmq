@@ -103,6 +103,7 @@ import { JobProgressBar } from '../components/imggen/JobProgressBar'
 import { ImgGenModelPicker } from '../components/imggen/ImgGenModelPicker'
 import { ImagePickerModal } from '../components/imggen/ImagePickerModal'
 import { InputImageGrid } from '../components/imggen/InputImageGrid'
+import { encodeInpaintMask, InpaintMaskEditor } from '../components/imggen/InpaintMaskEditor'
 import { ImageStashDrawer } from '../components/imggen/ImageStashDrawer'
 import { useImageStash } from '../hooks/useImageStash'
 import { usePasteImages } from '../hooks/usePasteImages'
@@ -320,6 +321,7 @@ export default function ImageGenerationPage() {
   const [highPriority, setHighPriority] = useState(false)
 
   const [uploadedInputs, setUploadedInputs] = useState<UploadedImage[]>([])
+  const [maskDraft, setMaskDraft] = useState<{ sourceId: string; pixels?: ImageData; maskId?: string } | null>(null)
   // The first input drives the form (dims, presets, preview). With several,
   // each one becomes its own job on submit and "Generate multiple" is off.
   const uploadedInput = uploadedInputs[0] ?? null
@@ -409,14 +411,17 @@ export default function ImageGenerationPage() {
     [allCapabilities, mode],
   )
 
+  const inpainting = mode === 'img2img' && capability === 'imggen.krea2-turbo-inpainting'
+  const activeMask = maskDraft?.sourceId === uploadedInput?.image_id ? maskDraft : null
   const canSubmit = useMemo(() => {
-    if (!validImageSize(width, height)) return false
+    if (inpainting && (!activeMask || multiInput || uploading)) return false
+    if (!inpainting && !validImageSize(width, height)) return false
     if (capabilitiesStatus !== 'ready') return false
     if (!prompt.trim()) return false
     if (!capability) return false
     if (isInputImageMode(mode) && !uploadedInput) return false
     return true
-  }, [prompt, capability, mode, uploadedInput, capabilitiesStatus, width, height])
+  }, [prompt, capability, mode, uploadedInput, capabilitiesStatus, width, height, inpainting, activeMask, multiInput, uploading])
 
   // "Original resolution" is only meaningful for img2img (not img2video), and
   // needs every input under 4K — each job then runs at its own input's size.
@@ -750,15 +755,16 @@ export default function ImageGenerationPage() {
   /** Uploads `files` one by one and appends them to the input set. */
   async function onUpload(files: File[]) {
     if (!token || files.length === 0) return
-    const room = MAX_BATCH_INPUT_IMAGES - uploadedInputs.length
+    const room = (inpainting ? 1 : MAX_BATCH_INPUT_IMAGES) - uploadedInputs.length
     if (room <= 0) {
-      setError(`At most ${MAX_BATCH_INPUT_IMAGES} input images — remove one to add another.`)
+      setError(inpainting ? 'Remove the current image before uploading a new inpainting source.' :
+        `At most ${MAX_BATCH_INPUT_IMAGES} input images — remove one to add another.`)
       return
     }
     const batch = files.slice(0, room)
     setUploading(true)
     setError(null)
-    setInfo('Uploading and normalizing image (EXIF-aware, max 1920px).')
+    setInfo(inpainting ? 'Uploading source at original resolution.' : 'Uploading and normalizing image (EXIF-aware, max 1920px).')
     // Instant local preview only for the plain single-image case; a set shows server thumbnails.
     if (uploadedInputs.length === 0 && batch.length === 1) {
       const preview = URL.createObjectURL(batch[0])
@@ -772,7 +778,7 @@ export default function ImageGenerationPage() {
     for (const [i, file] of batch.entries()) {
       setUploadProgress({ done: i + 1, total: batch.length })
       try {
-        next = appendInputs(next, [await uploadImage(token, file)])
+        next = appendInputs(next, [await uploadImage(token, file, inpainting ? 'inpaint_source' : undefined)])
         setUploadedInputs(next)
       } catch (e) {
         failures.push(batch.length > 1 ? `${file.name}: ${(e as Error).message}` : (e as Error).message)
@@ -783,14 +789,16 @@ export default function ImageGenerationPage() {
     if (next.length === 0) {
       clearInput()
     } else {
-      setInfo(inputSetInfo(next, applyInputDefaults(next), files.length - batch.length))
+      const original = applyInputDefaults(next)
+      setInfo(inpainting ? 'Paint the region to regenerate.' : inputSetInfo(next, original, files.length - batch.length))
     }
     if (failures.length > 0) setError(failures.join('; '))
   }
 
   /** Appends library picks to the input set. */
   function onPickInputs(picked: UploadedImage[]) {
-    const next = appendInputs(uploadedInputs, picked)
+    if (inpainting && uploadedInputs.length > 0) return
+    const next = appendInputs(uploadedInputs, inpainting ? picked.slice(0, 1) : picked)
     setUploadedInputs(next)
     setInputPreviewUrl(null)
     const original = applyInputDefaults(next)
@@ -811,6 +819,7 @@ export default function ImageGenerationPage() {
   }
 
   function clearInput() {
+    setMaskDraft(null)
     setUploadedInputs([])
     setOriginalResolution(false)
     setKeepProportions(false)
@@ -969,6 +978,7 @@ export default function ImageGenerationPage() {
       setKeepProportions,
       // Retry / "Edit prompt" restore a job's single input.
       setUploadedInput: (img: UploadedImage | null) => setUploadedInputs(img ? [img] : []),
+      setSavedMask: (sourceId, maskId) => setMaskDraft(sourceId && maskId ? { sourceId, maskId } : null),
       setInputPreviewUrl,
       setExternalResize,
       setHighPriority,
@@ -1225,6 +1235,17 @@ export default function ImageGenerationPage() {
     setPrompt(p => (p === '' || /\s$/.test(p) ? p + token : `${p} ${token}`))
   }
 
+  async function uploadMaskForSubmission(authToken: string): Promise<string | null> {
+    if (!inpainting) return null
+    if (multiInput || !activeMask) throw new Error('Paint a mask over one source image.')
+    if (activeMask.maskId) return activeMask.maskId
+    if (!activeMask.pixels) throw new Error('Paint the region to regenerate.')
+    const file = await encodeInpaintMask(activeMask.pixels)
+    const { image_id: maskId } = await uploadImage(authToken, file, 'mask')
+    setMaskDraft(current => current === activeMask ? { ...current, maskId } : current)
+    return maskId
+  }
+
   async function onSubmit() {
     if (!token || !canSubmit) return
     if (multiInput) {
@@ -1238,10 +1259,10 @@ export default function ImageGenerationPage() {
     setInfo(`Submitting ${isVideoMode(mode) ? 'video generation' : 'image generation'} task to OffloadMQ.`)
     recordPromptRecents()
     try {
-      const customDefs = await fetchCustomPlaceholderDefs()
+      const [customDefs, maskId] = await Promise.all([fetchCustomPlaceholderDefs(), uploadMaskForSubmission(token)])
       const expandedPrompt = expandPromptPlaceholders(prompt, createPlaceholderUsage(), customDefs)
       const [res] = await Promise.all([
-        startImageJob(token, buildSubmitRequest(expandedPrompt)),
+        startImageJob(token, { ...buildSubmitRequest(expandedPrompt), input_mask_id: maskId }),
         new Promise<void>(resolve => window.setTimeout(resolve, 600)),
       ])
       setActivePanel(res.job_id)
@@ -1281,10 +1302,11 @@ export default function ImageGenerationPage() {
     setStashing(true)
     setError(null)
     recordPromptRecents()
-    const requests = multiInput
-      ? uploadedInputs.map(input => buildSubmitRequest(undefined, input))
-      : [buildSubmitRequest()]
     try {
+      const maskId = await uploadMaskForSubmission(token)
+      const requests = multiInput
+        ? uploadedInputs.map(input => buildSubmitRequest(undefined, input))
+        : [{ ...buildSubmitRequest(), input_mask_id: maskId }]
       const saved = await imageStash.stash(requests)
       setInfo(
         saved === 1
@@ -1356,12 +1378,12 @@ export default function ImageGenerationPage() {
     recordPromptRecents()
     const submittedIds: string[] = []
     const placeholderUsage = createPlaceholderUsage()
-    const customDefs = await fetchCustomPlaceholderDefs()
     try {
+      const [customDefs, maskId] = await Promise.all([fetchCustomPlaceholderDefs(), uploadMaskForSubmission(token)])
       for (let i = 0; i < count; i++) {
         setInfo(`Submitting job ${i + 1} of ${count}…`)
         const expandedPrompt = expandPromptPlaceholders(prompt, placeholderUsage, customDefs)
-        const res = await startImageJob(token, requestFor(expandedPrompt, i))
+        const res = await startImageJob(token, { ...requestFor(expandedPrompt, i), input_mask_id: maskId })
         submittedIds.push(res.job_id)
         await refreshJob(res.job_id)
       }
@@ -1456,15 +1478,15 @@ export default function ImageGenerationPage() {
     // exact rescale the user hasn't edited follows that size. A single input
     // uses the form's dims as-is.
     const perInput = multiInput && mode === 'img2img' && input != null
-    const [jobWidth, jobHeight] = perInput
-      ? batchInputDims(input, { originalResolution, keepProportions, width, height })
-      : [width, height]
+    const [jobWidth, jobHeight] = inpainting && input ? [input.width, input.height]
+      : perInput ? batchInputDims(input, { originalResolution, keepProportions, width, height })
+        : [width, height]
     const jobRescale =
       perInput && rescale.mode === 'exact' && !rescaleUserEditedRef.current
         ? { ...rescale, width: jobWidth, height: jobHeight }
         : rescale
     const dataPrep =
-      mode === 'img2img' && !originalResolution ? rescaleDataPrep(jobRescale.enabled, jobRescale) : null
+      mode === 'img2img' && !inpainting && !originalResolution ? rescaleDataPrep(jobRescale.enabled, jobRescale) : null
     return {
       capability: capability.trim(),
       prompt: (promptOverride ?? prompt).trim(),
@@ -1476,9 +1498,9 @@ export default function ImageGenerationPage() {
       workflow: mode,
       input_image_id: input?.image_id ?? null,
       data_preparation: dataPrep,
-      rescale: rescaleForSubmit(jobRescale, jobWidth, jobHeight),
+      rescale: inpainting ? null : rescaleForSubmit(jobRescale, jobWidth, jobHeight),
       video_length: isVideoMode(mode) ? parseVideoLength(videoLength) : null,
-      external_resize: isInputImageMode(mode) && externalResize,
+      external_resize: isInputImageMode(mode) && !inpainting && externalResize,
       high_priority: isAdmin && highPriority,
       prompt_template: prompt.trim() || null,
     }
@@ -1915,9 +1937,9 @@ export default function ImageGenerationPage() {
                       <input
                         type="file"
                         accept="image/*"
-                        multiple
+                        multiple={!inpainting}
                         className="hidden"
-                        disabled={uploading}
+                        disabled={uploading || (inpainting && !!uploadedInput)}
                         onChange={e => {
                           const files = Array.from(e.target.files ?? [])
                           if (files.length > 0) void onUpload(files)
@@ -1932,7 +1954,7 @@ export default function ImageGenerationPage() {
                       size="sm"
                       className="h-9"
                       onClick={() => setPickerOpen(true)}
-                      disabled={uploading}
+                      disabled={uploading || (inpainting && !!uploadedInput)}
                       data-testid="imggen-pick-from-library"
                     >
                       <FolderOpen className="h-3.5 w-3.5 mr-1.5" />
@@ -1966,8 +1988,22 @@ export default function ImageGenerationPage() {
                       />
                     )}
                   </MorphCollapse>
-                  <MorphCollapse show={!multiInput && Boolean(inputPreviewUrl || uploadedInput)}>
-                    {!multiInput && (inputPreviewUrl || uploadedInput) && (
+                  {inpainting && multiInput && (
+                    <p className="text-sm text-muted-foreground">Keep one source image to paint its mask.</p>
+                  )}
+                  {inpainting && uploadedInput && !multiInput && (
+                    <InpaintMaskEditor
+                      key={uploadedInput.image_id}
+                      sourceUrl={imageFileUrl(uploadedInput.image_id, token, mediaRevision)}
+                      width={uploadedInput.width}
+                      height={uploadedInput.height}
+                      savedMaskUrl={activeMask?.maskId && !activeMask.pixels ? imageFileUrl(activeMask.maskId, token) : undefined}
+                      pixels={activeMask?.pixels}
+                      onChange={pixels => setMaskDraft(pixels ? { sourceId: uploadedInput.image_id, pixels } : null)}
+                    />
+                  )}
+                  <MorphCollapse show={!inpainting && !multiInput && Boolean(inputPreviewUrl || uploadedInput)}>
+                    {!inpainting && !multiInput && (inputPreviewUrl || uploadedInput) && (
                     <ImageLightbox
                       src={
                         uploadedInput
@@ -2003,8 +2039,8 @@ export default function ImageGenerationPage() {
                     </ImageLightbox>
                     )}
                   </MorphCollapse>
-                  <MorphCollapse show={Boolean(externalResizeInfo?.available && uploadedInput)}>
-                    {externalResizeInfo?.available && uploadedInput && (
+                  <MorphCollapse show={!inpainting && Boolean(externalResizeInfo?.available && uploadedInput)}>
+                    {!inpainting && externalResizeInfo?.available && uploadedInput && (
                       <ExternalResizeToggle
                         checked={externalResize}
                         onChange={setExternalResize}
@@ -2163,7 +2199,7 @@ export default function ImageGenerationPage() {
                 </MorphCollapse>
               </div>
 
-              <div className="space-y-2 sm:col-span-2" data-testid="imggen-dimensions">
+              {!inpainting && <div className="space-y-2 sm:col-span-2" data-testid="imggen-dimensions">
                 <ImageSizePicker width={width} height={height} widthId="width" heightId="height" testIdPrefix="imggen"
                   presets={isVideoMode(mode) ? VIDEO_SIZE_PRESETS : undefined} storageKey={sizeStorageKey(mode)} disabled={originalResolution} swapDisabled={ratioLocked}
                   onWidthChange={v => {
@@ -2274,7 +2310,7 @@ export default function ImageGenerationPage() {
                   </div>
                   )}
                 </MorphCollapse>
-              </div>
+              </div>}
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="seed">Seed (optional)</Label>
                 <Input id="seed" value={seed} onChange={e => setSeed(e.target.value)} placeholder="empty = random" />
@@ -2297,7 +2333,7 @@ export default function ImageGenerationPage() {
             </div>
 
             <MorphCollapse
-              show={mode === 'img2img' && !originalResolution}
+              show={mode === 'img2img' && !inpainting && !originalResolution}
               data-testid="imggen-advanced"
             >
               <button

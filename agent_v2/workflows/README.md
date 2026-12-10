@@ -47,6 +47,19 @@ workflows/
 3. Click **Save (API Format)** — this saves the JSON in the format the executor expects
 4. Save it here as `<workflow-name>/<task-type>.json`
 
+## Krea 2 Turbo Inpainting
+
+Copy [krea2-turbo-inpainting](krea2-turbo-inpainting/) into the agent's workflows
+directory (under `OFFLOAD_WORKFLOWS_DIR` or `~/.offload-agent/workflows`) and
+rescan capabilities. In OAI, select **Img2Img** and **krea2-turbo-inpainting**.
+Upload a source or select a stored image, then paint the region to regenerate.
+The editor uses the source's pixel dimensions. It supports one source per mask.
+
+The workflow uses ComfyUI's built-in nodes and requires
+`krea2_turbo_int8_convrot.safetensors` (diffusion model),
+`qwen3vl_4b_fp8_scaled.safetensors` (text encoder), and
+`qwen_image_vae.safetensors` (VAE). The output is a PNG at source resolution.
+
 ## params.json format
 
 Maps normalised payload field names to lists of `[node_id, input_name]` targets in the workflow graph.
@@ -65,7 +78,7 @@ Find node IDs in the exported workflow JSON (they are the top-level numeric keys
 ```
 
 Supported payload field names: `prompt`, `negative`, `width`, `height`, `seed`,
-`length`, `upscale`, `input_image`, `face_swap`, plus any keys from `secondary_prompts`
+`length`, `upscale`, `input_image`, `input_mask`, `face_swap`, plus any keys from `secondary_prompts`
 (e.g. `"style"`, `"lora_strength"`).
 
 Fields absent from the payload are left at the template's default value.

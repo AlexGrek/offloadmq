@@ -462,27 +462,35 @@ pub(super) async fn store_output_image(
         .as_str()
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| format!("output_{}.jpg", idx + 1));
-    let processed = process_output_image(
+    let params = pipeline_params_for_job(job);
+    let lossless = params.input_mask_id.is_some();
+    let processed = if lossless {
+        let (bytes, _) = download_with_retries(client, output_bucket, file_uid, 3).await?;
+        image_processing::process_inpainting_png(bytes, false).await?
+    } else {
+        process_output_image(
         client,
         output_bucket,
         image,
         file_uid,
         job.prompt.trim(),
-        if pipeline_params_for_job(job).upscale.is_some() {
+        if params.upscale.is_some() {
             image_processing::NO_MAX_EDGE
         } else {
             image_processing::MAX_GENERATED_EDGE
         },
         None,
     )
-    .await?;
+        .await?
+    };
 
     let image_id = state.next_id();
-    let storage_path = image_paths::main_image_path(
-        user_id,
-        image_paths::MainImage::Output { job_id: job.id },
-        image_id,
-    );
+    let slot = image_paths::MainImage::Output { job_id: job.id };
+    let storage_path = if lossless {
+        image_paths::main_png_path(user_id, slot, image_id)
+    } else {
+        image_paths::main_image_path(user_id, slot, image_id)
+    };
     let stored = store_image(
         state,
         StoredImageSpec {

@@ -12,6 +12,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+from PIL import Image, ImageOps
+
+from offloadmq_agent.comfy_workflows import validate_graph
+
 from .comfyui import upload_image
 
 _SAFE_NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]*$')
@@ -134,6 +138,8 @@ def load_workflow_template(
     with open(params_path) as f:
         param_map = json.load(f)
 
+    if param_map.get("input_mask"):
+        validate_graph(graph)
     return graph, param_map
 
 
@@ -175,7 +181,7 @@ def inject_params(graph: dict[str, Any], param_map: dict[str, Any], values: dict
 def build_injection_values(payload: dict[str, Any], task_type: str, data_path: Path) -> dict[str, Any]:
     """Flatten the normalised payload into a field → value dict ready for injection.
 
-    File references (input_image, face_swap) are uploaded to ComfyUI here and
+    File references (input_image, input_mask, face_swap) are uploaded to ComfyUI here and
     replaced with the filename ComfyUI assigned them.
     """
     values: dict[str, Any] = {}
@@ -205,15 +211,30 @@ def build_injection_values(payload: dict[str, Any], task_type: str, data_path: P
     if upscale := payload.get("upscale"):
         values["upscale"] = float(upscale)
 
-    for field in ("input_image", "face_swap"):
+    paths: dict[str, Path] = {}
+    for field in ("input_image", "input_mask", "face_swap"):
         filename = payload.get(field)
         if not filename:
             continue
-        local_path = data_path / filename
-        if not local_path.exists():
+        local_path = (data_path / filename).resolve()
+        if not local_path.is_relative_to(data_path.resolve()) or not local_path.is_file():
             raise FileNotFoundError(
                 f"File '{filename}' not found in task data directory (field: {field})"
             )
+        paths[field] = local_path
+
+    if "input_mask" in paths:
+        source_path = paths.get("input_image")
+        if source_path is None:
+            raise ValueError("input_mask requires input_image")
+        with Image.open(source_path) as source, Image.open(paths["input_mask"]) as mask:
+            source_size = ImageOps.exif_transpose(source).size
+            if mask.format != "PNG" or ImageOps.exif_transpose(mask).size != source_size:
+                raise ValueError("input_mask must be a PNG with the same dimensions as input_image")
+            if mask.convert("RGB").getchannel("R").getextrema()[1] == 0:
+                raise ValueError("input_mask has no painted pixels")
+
+    for field, local_path in paths.items():
         values[field] = upload_image(local_path)
 
     return values

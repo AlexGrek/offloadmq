@@ -60,6 +60,7 @@ Submitted as the `payload` field of `POST /api/task/submit` or `/api/task/submit
 | `prompt` | string | **Yes** | Primary text prompt describing the desired output. |
 | `secondary_prompts` | object | No | Additional prompt fields. Keys are workflow-defined. Common key: `"negative"` for negative prompt. Agents silently ignore unrecognised keys. |
 | `input_image` | string | No | Filename of an image in the linked file bucket. Required for `img2img`, `inpaint`, `outpaint`, `face_swap` workflows. |
+| `input_mask` | string | Workflow-dependent | PNG mask filename in the linked file bucket. Required when the workflow maps `input_mask`. White regenerates, black preserves. |
 | `face_swap` | string | No | Filename of a reference face image in the linked file bucket. Applied if the workflow supports face replacement. |
 | `resolution` | object | No | `{"width": int, "height": int}`. If omitted, the agent uses the workflow's default resolution. |
 | `length` | integer | No | Number of frames for video generation workflows (`txt2video`, `img2video`). |
@@ -68,7 +69,7 @@ Submitted as the `payload` field of `POST /api/task/submit` or `/api/task/submit
 
 ### File references
 
-`input_image` and `face_swap` are **filenames within the file bucket** attached to the task — not URLs or paths on the client's filesystem. Upload the files to a storage bucket and attach it via `file_bucket` in the task submission:
+`input_image`, `input_mask`, and `face_swap` are **filenames within the file bucket** attached to the task. Upload the files to a storage bucket and attach it via `file_bucket` in the task submission:
 
 ```json
 {
@@ -84,7 +85,15 @@ Submitted as the `payload` field of `POST /api/task/submit` or `/api/task/submit
 }
 ```
 
-The agent downloads all bucket files before execution. `input_image` and `face_swap` values are matched against downloaded filenames.
+The agent downloads all bucket files before execution and resolves file references
+against the downloaded filenames.
+
+For `imggen.krea2-turbo-inpainting`, submit `workflow: "img2img"` with
+`input_image` and `input_mask`. Use a PNG mask with the same pixel dimensions
+as the EXIF-oriented source image and at least one painted pixel. Omit
+`dataPreparation` to keep both assets aligned at source resolution. The workflow
+reads the mask's red channel through `LoadImageMask`, uses it for latent noise,
+and composites the decoded generation over the source using the same mask.
 
 ### Output bucket
 
@@ -311,7 +320,9 @@ Each `.params.json` file maps normalised payload field names to one or more `[no
 }
 ```
 
-`negative` is sourced from `secondary_prompts.negative`. `input_image` and `face_swap` values are resolved to the ComfyUI-uploaded image name before injection (agents upload files via ComfyUI's `/upload/image` endpoint).
+`negative` is sourced from `secondary_prompts.negative`. The agent stages
+`input_image`, `input_mask`, and `face_swap` through ComfyUI's `/upload/image`
+endpoint and injects the returned filenames.
 
 Fields absent from the payload are left at the workflow template's default values. Unknown payload fields are ignored.
 

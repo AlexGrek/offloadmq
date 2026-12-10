@@ -19,6 +19,11 @@ pub fn main_image_path(user_id: i64, kind: MainImage, image_id: i64) -> String {
     }
 }
 
+pub fn main_png_path(user_id: i64, kind: MainImage, image_id: i64) -> String {
+    let jpeg = main_image_path(user_id, kind, image_id);
+    jpeg.trim_end_matches(".jpg").to_owned() + ".png"
+}
+
 /// Output image produced by a feature that has no `image_generation_jobs` row of
 /// its own (e.g. `img-utils` transforms), so `main_image_path` has no job id to
 /// nest under.
