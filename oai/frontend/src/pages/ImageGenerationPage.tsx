@@ -103,7 +103,8 @@ import { JobProgressBar } from '../components/imggen/JobProgressBar'
 import { ImgGenModelPicker } from '../components/imggen/ImgGenModelPicker'
 import { ImagePickerModal } from '../components/imggen/ImagePickerModal'
 import { InputImageGrid } from '../components/imggen/InputImageGrid'
-import { encodeInpaintMask, InpaintMaskEditor } from '../components/imggen/InpaintMaskEditor'
+import { InpaintMaskEditor } from '../components/imggen/InpaintMaskEditor'
+import { encodeInpaintMask, type InpaintMask } from '../lib/inpaintMask'
 import { ImageStashDrawer } from '../components/imggen/ImageStashDrawer'
 import { useImageStash } from '../hooks/useImageStash'
 import { usePasteImages } from '../hooks/usePasteImages'
@@ -321,7 +322,9 @@ export default function ImageGenerationPage() {
   const [highPriority, setHighPriority] = useState(false)
 
   const [uploadedInputs, setUploadedInputs] = useState<UploadedImage[]>([])
-  const [maskDraft, setMaskDraft] = useState<{ sourceId: string; pixels?: ImageData; maskId?: string } | null>(null)
+  const [maskDraft, setMaskDraft] = useState<{ sourceId: string; pixels?: InpaintMask; maskId?: string } | null>(null)
+  // Bumped when a job restores its mask, so the (self-contained) mask editor remounts with it.
+  const [maskRestoreKey, setMaskRestoreKey] = useState(0)
   // The first input drives the form (dims, presets, preview). With several,
   // each one becomes its own job on submit and "Generate multiple" is off.
   const uploadedInput = uploadedInputs[0] ?? null
@@ -978,7 +981,10 @@ export default function ImageGenerationPage() {
       setKeepProportions,
       // Retry / "Edit prompt" restore a job's single input.
       setUploadedInput: (img: UploadedImage | null) => setUploadedInputs(img ? [img] : []),
-      setSavedMask: (sourceId, maskId) => setMaskDraft(sourceId && maskId ? { sourceId, maskId } : null),
+      setSavedMask: (sourceId, maskId) => {
+        setMaskDraft(sourceId && maskId ? { sourceId, maskId } : null)
+        setMaskRestoreKey(k => k + 1)
+      },
       setInputPreviewUrl,
       setExternalResize,
       setHighPriority,
@@ -1993,7 +1999,7 @@ export default function ImageGenerationPage() {
                   )}
                   {inpainting && uploadedInput && !multiInput && (
                     <InpaintMaskEditor
-                      key={uploadedInput.image_id}
+                      key={`${uploadedInput.image_id}:${maskRestoreKey}`}
                       sourceUrl={imageFileUrl(uploadedInput.image_id, token, mediaRevision)}
                       width={uploadedInput.width}
                       height={uploadedInput.height}

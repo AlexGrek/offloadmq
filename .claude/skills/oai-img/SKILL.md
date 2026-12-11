@@ -211,6 +211,24 @@ start_job(external_resize) → submit `image_resize`  ← the job's offload task
 - **Keep proportions** (`imggen-keep-proportions`) — offered for any img2img input; default-on whenever an input is present (implied + disabled while Original resolution is on). Locks the output aspect ratio to the input: editing one dimension recomputes the other (`proportionalCounterpart`, 8px grid), and the dimension presets become proportional variants (`proportionalPresets` over `PRESET_LONG_EDGES`, 512–2048). Otherwise the preset chips are `DIMENSION_PRESETS` (squares 512–2048, landscape/portrait up to 2048×1536 / 1920×1080). Generated outputs are stored up to `MAX_GENERATED_EDGE` (4096 px), so every preset is kept at its generated size; uploads and Image Tools resize stay capped at 1920. ≥4K inputs default to a proportional 1024 long edge (`proportionalSize`).
 - `applyInputDefaults(img)` sets both toggles + dims on every input change (upload, library pick, send-to-img2img, mode switch); `applyPipelineParamsToNewForm` re-derives them on Edit prompt / retry.
 
+### Inpainting mask editor (`imggen.krea2-turbo-inpainting`)
+
+img2img with the inpainting capability swaps the input preview for
+`components/imggen/InpaintMaskEditor.tsx`; pure mask math lives in `lib/inpaintMask.ts`
+(no React; `Uint8ClampedArray`, one byte per pixel at the source's original resolution).
+
+- **Soft masks are real:** the workflow reads the PNG's red channel (`LoadImageMask`) into
+  `SetLatentNoiseMask` + `ImageCompositeMasked`, so grey = partial regenerate/blend.
+  `encodeInpaintMask` writes that grayscale PNG.
+- Brush = pre-rendered dab (`makeDab`: size, softness = smoothstep falloff, strength = peak);
+  strokes stamp with **max** (erase caps at `255 - dab`) so overlaps never build up.
+- Tools: brush/eraser (right-drag erases), undo/redo (whole-mask snapshots, ≤40 / 256 MB),
+  invert, fill, clear; previews Overlay / Mask (exact upload) / Impact (kept pixels dimmed);
+  footer shows painted % and coverage-weighted "regenerates ≈%". Shortcuts: B E X `[ ]` `{ }` I V, Ctrl+Z.
+- The editor **owns** the buffer: `pixels` / `savedMaskUrl` are read on mount only. The page
+  remounts it via `key={image_id:maskRestoreKey}`; `setSavedMask` (Edit prompt / retry) bumps the key.
+- Mocked e2e: `oai/e2e/tests/inpaint-mask.spec.ts` (tall viewport so the canvas clears the sticky submit bar).
+
 ---
 
 ## Starred prompts button
