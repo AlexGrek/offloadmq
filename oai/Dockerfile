@@ -20,10 +20,6 @@ RUN --mount=type=cache,id=oai-cargo-registry,target=/usr/local/cargo/registry \
     cp /app/.target-cache/release/oai-backend /app/oai-backend
 
 FROM --platform=$TARGETPLATFORM alpine:3.21
-# Build identity (short git hash), set by Taskfile docker build/release.
-# Baked here in the runtime stage only, so it never busts the cargo build cache.
-# Reported by GET /api/version and matched against the frontend's VITE_APP_VERSION.
-ARG OAI_BUILD_VERSION=dev
 # vips-tools (+ format modules for HEIF/AVIF, HEIC via libde265, JPEG-XL, and BMP via
 # Magick) provides the vipsthumbnail/vipsheader CLIs that image_processing.rs shells out
 # to; ffmpeg handles video thumbnails and Movie Studio frame extraction / H.264 concat.
@@ -40,6 +36,12 @@ RUN apk add --no-cache \
 WORKDIR /app
 COPY --from=builder /app/oai-backend ./oai-backend
 COPY frontend/dist/ ./static/
+
+# Build identity (short git hash), set by Taskfile docker build/release.
+# Placed after RUN apk add and COPY layers so changing the git hash never busts
+# the runtime package layer (nodes only pull the changed binary + static layers).
+# Reported by GET /api/version and matched against the frontend's VITE_APP_VERSION.
+ARG OAI_BUILD_VERSION=dev
 
 EXPOSE 3000
 ENV SERVER_ADDRESS=0.0.0.0:3000
