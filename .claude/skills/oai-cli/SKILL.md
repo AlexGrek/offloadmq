@@ -104,7 +104,7 @@ choices without generating images; `oai image generate` accepts the same syntax.
 5. **Document it** in `oai/cli/README.md`.
 6. Verify (below). For a new job type, reuse `waitForJob` rather than copying the loop.
 
-Out of scope so far (add only on request): chat (WebSocket), TTS, music generation, LLM compare/debate, movie, img2img/video, files/storage, admin commands, shell completion.
+Out of scope so far (add only on request): chat (WebSocket), TTS, music generation, LLM compare/debate, movie, video, files/storage, admin commands, shell completion.
 
 ## Installed copy on the dev Mac
 
@@ -173,3 +173,6 @@ Real generation/description needs an **online agent** with the capability (Comfy
 Useful moves: `curl -H "Authorization: Bearer $(jq -r .token ~/.oai-cli.json)" https://oai.alexgr.space/api/...` to see the raw response; temporarily print the request body in `doJSON`; check the backend route in `oai/backend/src/routes/` and the offload-job state machine in `services/offload_job.rs` for why a job stays in a non-terminal state.
 
 The token in `~/.oai-cli.json` is a credential — never paste it into commits, docs, or logs.
+
+
+**img2img / inpainting:** `image generate -input FILE [-mask MASK.png]` uploads once (`uploadImg2imgSource` in `image.go`); with a mask the source goes up as `?kind=inpaint_source` and the mask as `?kind=mask`, sizes must match, and the capability defaults to `imggen.krea2-turbo-inpainting`.

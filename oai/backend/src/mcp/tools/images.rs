@@ -11,8 +11,9 @@ use crate::{
     error::{AppError, ResultExt},
     offload::{LlmCapabilityInfo, task_status::is_terminal},
     services::{
-        image_jobs::{self, JobDetail, StartJobParams},
+        image_jobs::{self, ImageUploadKind, JobDetail, StartJobParams},
         image_processing,
+        inpaint_mask::{self, MaskRegion},
         prompt_expansion::PromptExpander,
         prompt_previews,
     },
@@ -95,7 +96,13 @@ pub fn definitions() -> Vec<Value> {
              generate then upscale automatically in a second stage, like Hallucinate; optional \
              upscale_model pins an online img-utils upscaler from list_image_tools. The same \
              job ID tracks both stages and returns only the final upscaled image. \
-             Same as `oai image generate` followed by `oai upscale`.",
+             Same as `oai image generate` followed by `oai upscale`. \
+             Inpainting (regenerate only part of an image): give input_image_id plus either \
+             mask_regions (rect/ellipse shapes as 0..1 fractions of the image) or \
+             mask_png_base64 (grayscale PNG, same size as the input: white = regenerate, black \
+             = keep). It runs at the input's original size on imggen.krea2-turbo-inpainting, \
+             and the prompt describes what to put in the masked area. Same as \
+             `oai image generate -input src.png -mask mask.png`.",
             json!({
                 "type": "object",
                 "properties": {
@@ -104,6 +111,26 @@ pub fn definitions() -> Vec<Value> {
                     "model": { "type": "string", "description": "imggen.* capability from list_image_models. Default: an online model supporting the workflow." },
                     "workflow": { "type": "string", "description": "txt2img (default) or img2img (default when input_image_id is given). Must be a tag of the model." },
                     "input_image_id": { "type": "string", "description": "img2img source: an image_id from an earlier result in this account." },
+                    "mask_regions": {
+                        "type": "array", "minItems": 1, "maxItems": 64,
+                        "description": "Inpainting mask built from shapes, painted in order; requires input_image_id. Everything inside the shapes is regenerated, the rest kept (set invert_mask to flip).",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "shape": { "type": "string", "enum": ["rect", "ellipse"] },
+                                "x": { "type": "number", "minimum": 0, "maximum": 1, "description": "Left edge, fraction of image width." },
+                                "y": { "type": "number", "minimum": 0, "maximum": 1, "description": "Top edge, fraction of image height." },
+                                "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Fraction of image width." },
+                                "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Fraction of image height." },
+                                "feather": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Soft edge: 0 hard, 1 fades from the edge to the centre." },
+                                "strength": { "type": "number", "minimum": 0, "maximum": 1, "default": 1, "description": "Peak opacity; below 1 only partly regenerates." },
+                                "erase": { "type": "boolean", "default": false, "description": "Remove this shape from what earlier shapes painted." },
+                            },
+                            "required": ["shape", "x", "y", "width", "height"],
+                        },
+                    },
+                    "invert_mask": { "type": "boolean", "default": false, "description": "With mask_regions: regenerate everything outside the shapes instead." },
+                    "mask_png_base64": { "type": "string", "description": "Inpainting mask as a base64 grayscale PNG with exactly the input image's pixel size (white = regenerate, black = keep, grey = partial). Alternative to mask_regions." },
                     "width": { "type": "integer", "minimum": MIN_SIZE, "maximum": MAX_SIZE, "description": "Default 1024 (img2img: the input's size)." },
                     "height": { "type": "integer", "minimum": MIN_SIZE, "maximum": MAX_SIZE, "description": "Default 1024 (img2img: the input's size)." },
                     "upscale_factor": { "type": "number", "minimum": 1, "maximum": 3, "description": "Optional second-stage multiplier (e.g. width=1024, height=768, upscale_factor=2 produces 2048x1536). Omit to generate only." },
@@ -274,6 +301,12 @@ struct GenerateArgs {
     #[serde(default)]
     input_image_id: Option<Id>,
     #[serde(default)]
+    mask_regions: Option<Vec<MaskRegion>>,
+    #[serde(default)]
+    invert_mask: Option<bool>,
+    #[serde(default)]
+    mask_png_base64: Option<String>,
+    #[serde(default)]
     width: Option<i32>,
     #[serde(default)]
     height: Option<i32>,
@@ -324,6 +357,18 @@ async fn generate(ctx: &ToolContext, a: GenerateArgs) -> Result<ToolOutput, AppE
         .negative_prompt
         .map(|n| n.trim().to_string())
         .filter(|n| !n.is_empty());
+    let wants_mask = a.mask_regions.is_some() || a.mask_png_base64.is_some();
+    if a.mask_regions.is_some() && a.mask_png_base64.is_some() {
+        return Err(AppError::BadRequest(
+            "pass either mask_regions or mask_png_base64, not both".into(),
+        ));
+    }
+    if a.invert_mask.is_some() && a.mask_regions.is_none() {
+        return Err(AppError::BadRequest("invert_mask applies to mask_regions only".into()));
+    }
+    if wants_mask && a.input_image_id.is_none() {
+        return Err(AppError::BadRequest("a mask needs input_image_id (the image to inpaint)".into()));
+    }
     let workflow = a
         .workflow
         .map(|w| w.trim().to_string())
@@ -362,7 +407,19 @@ async fn generate(ctx: &ToolContext, a: GenerateArgs) -> Result<ToolOutput, AppE
         Some(m) => m,
         None => {
             let caps = image_jobs::list_imggen_capabilities(&ctx.state, ctx.user_id).await?;
-            let m = image_jobs::pick_imggen_model(&caps, &workflow)?;
+            let m = if wants_mask {
+                caps.iter()
+                    .find(|c| c.online && c.base == image_jobs::INPAINT_CAPABILITY)
+                    .map(|c| c.base.clone())
+                    .ok_or_else(|| {
+                        AppError::BadRequest(format!(
+                            "{} is not online; inpainting needs it",
+                            image_jobs::INPAINT_CAPABILITY
+                        ))
+                    })?
+            } else {
+                image_jobs::pick_imggen_model(&caps, &workflow)?
+            };
             notes.push(format!("Model: {m} (auto-selected, online)"));
             m
         }
@@ -398,6 +455,35 @@ async fn generate(ctx: &ToolContext, a: GenerateArgs) -> Result<ToolOutput, AppE
         .map(|_| expander.expand(&template).map(|p| p.trim().to_string()))
         .collect::<Result<_, _>>()?;
     notes.extend(super::placeholders::expansion_warnings(&expander));
+    // Uploaded once, after every validation, and shared by the whole batch.
+    let mask = match (&input, &a.mask_regions, &a.mask_png_base64) {
+        (Some(input), regions, png) if regions.is_some() || png.is_some() => {
+            let bytes = match (regions, png) {
+                (Some(regions), _) => {
+                    let (w, h) = (input.stored_width as u32, input.stored_height as u32);
+                    let px = inpaint_mask::render_mask(w, h, regions, a.invert_mask.unwrap_or(false))?;
+                    inpaint_mask::encode_png(w, h, &px)?
+                }
+                (None, Some(png)) => {
+                    use base64::Engine as _;
+                    let clean: String = png.chars().filter(|c| !c.is_whitespace()).collect();
+                    base64::engine::general_purpose::STANDARD
+                        .decode(clean)
+                        .map_err(|_| AppError::BadRequest("mask_png_base64 is not valid base64".into()))?
+                }
+                (None, None) => unreachable!(),
+            };
+            let file = image_jobs::upload_image(
+                &ctx.state, ctx.user_id, "mask.png".into(), bytes, "image/png".into(), ImageUploadKind::Mask,
+            ).await?;
+            notes.push(format!(
+                "Inpainting at the input's original size {}×{}",
+                input.stored_width, input.stored_height
+            ));
+            Some(file)
+        }
+        _ => None,
+    };
     let mut job_ids = Vec::new();
     let mut submit_error = None;
     for (i, expanded) in (0..count).zip(expanded_prompts) {
@@ -412,7 +498,7 @@ async fn generate(ctx: &ToolContext, a: GenerateArgs) -> Result<ToolOutput, AppE
             seed: a.seed.filter(|s| *s != 0).map(|s| s + i64::from(i)),
             workflow: Some(workflow.clone()),
             input_image_id: input.as_ref().map(|f| f.id.to_string()),
-            input_mask_id: None,
+            input_mask_id: mask.as_ref().map(|m| m.id.to_string()),
             data_preparation: None,
             rescale: None,
             video_length: None,

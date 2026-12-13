@@ -25,6 +25,8 @@ type describeCapabilitiesResponse struct {
 
 type uploadResponse struct {
 	ImageID string `json:"image_id"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
 }
 
 type describeStartRequest struct {

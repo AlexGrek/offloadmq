@@ -43,7 +43,7 @@ and URL `…/mcp`. CORS on `/mcp` and the OAuth endpoints allows any origin.
 | Tool | CLI equivalent | Notes |
 |------|----------------|-------|
 | `list_image_models` | `oai image capabilities` | Online/offline status, tags (txt2img, img2img…), recent usage |
-| `generate_images` | `oai image generate` | `prompt`, `negative_prompt`, `model`, `workflow`, `input_image_id` (img2img), `width`/`height` (original resolution), `upscale_factor` (optional 1–3), `upscale_model` (optional img-utils capability), `seed` (job N uses seed+N), `count` ≤10, `save_to_history`, `star_prompt`, `wait_seconds` |
+| `generate_images` | `oai image generate` | `prompt`, `negative_prompt`, `model`, `workflow`, `input_image_id` (img2img), `mask_regions` / `invert_mask` / `mask_png_base64` (inpainting — see below), `width`/`height` (original resolution), `upscale_factor` (optional 1–3), `upscale_model` (optional img-utils capability), `seed` (job N uses seed+N), `count` ≤10, `save_to_history`, `star_prompt`, `wait_seconds` |
 | `get_image_job` | `oai image job` / `poll` / `download` | Forces a reconcile; optional `wait_seconds`; returns previews and links |
 | `list_image_jobs` | `oai image jobs` | `status` (comma list), `active_only`, `limit` ≤50 |
 | `cancel_image_jobs` | `oai image cancel` | Several IDs; continues past failures |
@@ -93,6 +93,18 @@ upscaler for a 2048×1536 result. `model` optionally selects the generation mode
 Without a pin, the first online upscaler is selected before generation is submitted.
 An unavailable upscaler or invalid factor fails before submitting any images.
 Only `txt2img` and `img2img` support this option.
+
+### Inpainting
+
+`generate_images` with `input_image_id` plus a mask regenerates only the masked part, on
+`imggen.krea2-turbo-inpainting` (auto-selected when online) at the input's original size
+(no `upscale_factor`, no different `width`/`height`). Give the mask as either
+`mask_regions` — up to 64 `rect`/`ellipse` shapes in 0..1 image fractions
+(`x`,`y`,`width`,`height`, optional `feather`, `strength`, `erase`; `invert_mask` flips
+inside/outside) rendered server-side by `services/inpaint_mask.rs` — or
+`mask_png_base64`, a grayscale PNG of exactly the input's pixel size (white = regenerate,
+grey = partial). The mask is uploaded once as an `inpaint_mask` file and shared by the
+batch. CLI equivalent: `oai image generate -input src.jpg -mask mask.png`.
 
 Both stages share one persistent image job ID: `get_image_job`, cancellation, deletion,
 and retry work as usual, and the background worker continues after MCP's wait expires.

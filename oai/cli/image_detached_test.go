@@ -181,3 +181,60 @@ func TestImageJobPollAndDownloadCompletedOutputs(t *testing.T) {
 		}
 	}
 }
+
+func TestImageGenerateInpaintUploadsSourceAndMask(t *testing.T) {
+	var kinds []string
+	var submitted startJobRequest
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/images/capabilities", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]capabilityInfo{
+			{Base: "imggen.other", Tags: []string{"img2img"}, Online: true},
+			{Base: inpaintCapability, Tags: []string{"img2img"}, Online: true},
+		})
+	})
+	mux.HandleFunc("/api/images/upload", func(w http.ResponseWriter, r *http.Request) {
+		kind := r.URL.Query().Get("kind")
+		kinds = append(kinds, kind)
+		_ = json.NewEncoder(w).Encode(uploadResponse{ImageID: "id-" + kind, Width: 640, Height: 480})
+	})
+	mux.HandleFunc("/api/images/jobs", func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&submitted); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(startJobResponse{JobID: "job-1", Status: "submitted"})
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	configureTestServer(t, server.URL)
+
+	dir := t.TempDir()
+	src, msk := filepath.Join(dir, "src.png"), filepath.Join(dir, "mask.png")
+	for _, p := range []string{src, msk} {
+		if err := os.WriteFile(p, []byte("png"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := captureCLIStdout(t, func() error {
+		return cmdImageGenerate([]string{"fix the sky", "--no-wait", "--history=false", "-input", src, "-mask", msk})
+	}); err != nil {
+		t.Fatalf("inpaint generate: %v", err)
+	}
+	if strings.Join(kinds, ",") != "inpaint_source,mask" {
+		t.Errorf("upload kinds = %v, want inpaint_source then mask", kinds)
+	}
+	want := startJobRequest{
+		Capability: inpaintCapability, Workflow: "img2img", Width: 640, Height: 480,
+		InputImageID: "id-inpaint_source", InputMaskID: "id-mask",
+	}
+	if submitted.Capability != want.Capability || submitted.Workflow != want.Workflow ||
+		submitted.Width != want.Width || submitted.Height != want.Height ||
+		submitted.InputImageID != want.InputImageID || submitted.InputMaskID != want.InputMaskID {
+		t.Errorf("submitted %+v, want fields of %+v", submitted, want)
+	}
+
+	if err := cmdImageGenerate([]string{"x", "-mask", msk}); err == nil {
+		t.Error("-mask without -input must fail")
+	}
+}

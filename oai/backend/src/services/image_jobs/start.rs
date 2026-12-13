@@ -3,7 +3,7 @@
 
 use super::*;
 
-const INPAINT_CAPABILITY: &str = "imggen.krea2-turbo-inpainting";
+pub const INPAINT_CAPABILITY: &str = "imggen.krea2-turbo-inpainting";
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "snake_case")]

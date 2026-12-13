@@ -28,6 +28,9 @@ const maxPollFailures = 3
 // a result a script reads from stdout. A var only so tests can capture it.
 var pollNotices io.Writer = os.Stderr
 
+// inpaintCapability is the only model that takes a mask (img2img + input_mask_id).
+const inpaintCapability = "imggen.krea2-turbo-inpainting"
+
 // Keep the CLI's batch limit aligned with ImageGenerationPage.tsx.
 const maxGenerateCount = 10
 
@@ -62,6 +65,10 @@ type startJobRequest struct {
 	// HighPriority asks OffloadMQ to schedule the job's tasks ahead of regular
 	// ones (priority 2). Admin-only on the server (403 otherwise); omitted when false.
 	HighPriority bool `json:"high_priority,omitempty"`
+	// InputImageID is the img2img / inpainting source; InputMaskID the inpainting
+	// mask (a grayscale PNG the same size as the source; white = regenerate).
+	InputImageID string `json:"input_image_id,omitempty"`
+	InputMaskID  string `json:"input_mask_id,omitempty"`
 }
 
 type startJobResponse struct {
@@ -411,6 +418,45 @@ func pickCapability(caps []capabilityInfo, preferTag, kind string) (string, erro
 	return "", fmt.Errorf("no %s capability is online; known: %s", kind, strings.Join(names, ", "))
 }
 
+// pickInpaintCapability returns the inpainting capability when it is online.
+func pickInpaintCapability(caps []capabilityInfo) (string, error) {
+	for _, c := range caps {
+		if c.Base == inpaintCapability && c.Online {
+			return c.Base, nil
+		}
+	}
+	return "", fmt.Errorf("%s is not online; inpainting (-mask) needs it", inpaintCapability)
+}
+
+type img2imgSource struct {
+	sourceID, maskID string
+	width, height    int
+}
+
+// uploadImg2imgSource uploads the source image and, for inpainting, its mask.
+// With a mask the source goes up as an original-resolution PNG ("inpaint_source")
+// and the mask as an "inpaint_mask", exactly like the web UI; their sizes must match.
+func uploadImg2imgSource(base, token, inputPath, maskPath string) (img2imgSource, error) {
+	var src, msk uploadResponse
+	uploadURL := base + "/api/images/upload"
+	if maskPath == "" {
+		if err := uploadFile(uploadURL, token, inputPath, &src); err != nil {
+			return img2imgSource{}, fmt.Errorf("%s: upload: %w", inputPath, err)
+		}
+		return img2imgSource{sourceID: src.ImageID, width: src.Width, height: src.Height}, nil
+	}
+	if err := uploadFile(uploadURL+"?kind=inpaint_source", token, inputPath, &src); err != nil {
+		return img2imgSource{}, fmt.Errorf("%s: upload: %w", inputPath, err)
+	}
+	if err := uploadFile(uploadURL+"?kind=mask", token, maskPath, &msk); err != nil {
+		return img2imgSource{}, fmt.Errorf("%s: upload: %w", maskPath, err)
+	}
+	if src.Width != msk.Width || src.Height != msk.Height {
+		return img2imgSource{}, fmt.Errorf("mask is %dx%d but the source is %dx%d; they must match", msk.Width, msk.Height, src.Width, src.Height)
+	}
+	return img2imgSource{sourceID: src.ImageID, maskID: msk.ImageID, width: src.Width, height: src.Height}, nil
+}
+
 // fetchCustomPlaceholders loads the user's server-side custom placeholders. Like
 // the web UI it is additive: any failure just means custom tokens stay literal
 // (with a warning), never a failed submission. Skipped when the prompt has no braces.
@@ -446,6 +492,8 @@ func cmdImageGenerate(args []string) error {
 	history := fs.Bool("history", true, "save prompt to history (OAI prompt library)")
 	star := fs.Bool("star", false, "also add the prompt to your starred prompts")
 	highPriority := fs.Bool("high-priority", false, "queue the job(s) ahead of regular ones (admin only)")
+	input := fs.String("input", "", "img2img source image file (sets -workflow img2img; width/height default to its size)")
+	mask := fs.String("mask", "", "inpainting mask PNG, same size as -input; white = regenerate, black = keep, grey = partial (uses "+inpaintCapability+")")
 	rest, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -465,6 +513,21 @@ func cmdImageGenerate(args []string) error {
 			return errors.New("-o cannot be used with --no-wait; download later with `oai image download <job-id> -o output.jpg`")
 		}
 	}
+	if *mask != "" && *input == "" {
+		return errors.New("-mask needs -input: the source image to inpaint")
+	}
+	if *input != "" && !flagSet(fs, "workflow") {
+		*workflow = "img2img"
+	}
+	if *input == "" && *workflow == "img2img" {
+		return errors.New("-workflow img2img needs -input <image file>")
+	}
+	if *input != "" && *workflow != "img2img" {
+		return fmt.Errorf("-input requires -workflow img2img (got %q)", *workflow)
+	}
+	if *capability == inpaintCapability && *mask == "" {
+		return errors.New(inpaintCapability + " needs -mask <mask.png>")
+	}
 
 	cfg, err := requireLogin()
 	if err != nil {
@@ -478,7 +541,11 @@ func cmdImageGenerate(args []string) error {
 		if err != nil {
 			return err
 		}
-		if capName, err = pickCapability(caps, *workflow, "imggen.*"); err != nil {
+		if *mask != "" {
+			if capName, err = pickInpaintCapability(caps); err != nil {
+				return err
+			}
+		} else if capName, err = pickCapability(caps, *workflow, "imggen.*"); err != nil {
 			return err
 		}
 		if *noWait {
@@ -504,6 +571,28 @@ func cmdImageGenerate(args []string) error {
 	if *negative != "" {
 		req.NegativePrompt = *negative
 		req.OverrideNegative = true
+	}
+	if *input != "" {
+		// Uploaded once and shared by every job of the batch.
+		src, err := uploadImg2imgSource(base, cfg.Token, *input, *mask)
+		if err != nil {
+			return err
+		}
+		req.InputImageID, req.InputMaskID = src.sourceID, src.maskID
+		if flagSet(fs, "width") || flagSet(fs, "height") {
+			if *mask != "" && (*width != src.width || *height != src.height) {
+				return fmt.Errorf("inpainting runs at the source's size %dx%d; drop -width/-height", src.width, src.height)
+			}
+		}
+		if !flagSet(fs, "width") {
+			req.Width = src.width
+		}
+		if !flagSet(fs, "height") {
+			req.Height = src.height
+		}
+		if *mask != "" {
+			req.Width, req.Height = src.width, src.height
+		}
 	}
 	startedJobs := make([]startJobResponse, 0, count)
 	var batchErrors []error

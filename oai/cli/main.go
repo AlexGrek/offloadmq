@@ -25,7 +25,7 @@ Usage:
                      [--progress=false] [-t|-timeout 5m]
   oai image generate "prompt" [-o out.jpg] [-capability imggen.X] [-negative TEXT]
                      [-width N] [-height N] [-seed N] [-workflow W] [-n COUNT]
-                     [--no-wait] [--star] [--high-priority] [--progress=false] [--history=false]
+                     [-input src.jpg [-mask mask.png]] [--no-wait] [--star] [--high-priority] [--progress=false] [--history=false]
                      [-t|-timeout 5m]
   oai image jobs [-status S[,S]] [-active] [-ids] [-json]
   oai image job <job-id> [-json]
