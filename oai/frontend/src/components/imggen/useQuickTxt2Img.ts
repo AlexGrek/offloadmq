@@ -71,41 +71,57 @@ export function useQuickTxt2Img(token: string, enabled: boolean) {
 
   const ready = status === 'ready' && isListedCapability(capability, capabilities)
 
-  /** Starts `count` txt2img jobs; throws on the first failed submit. Returns started job ids. */
-  const generate = useCallback(
-    async ({ prompt, width, height, count, upscale }: {
-      prompt: string
+  /**
+   * Starts `count` txt2img jobs for each prompt (in order); throws on the first failed
+   * submit. One placeholder-usage map spans the whole batch, so `{color}` etc. never repeat
+   * across prompts. Returns started job ids.
+   */
+  const generateMany = useCallback(
+    async ({ prompts, width, height, count, upscale }: {
+      prompts: readonly string[]
       width: number
       height: number
       count: number
       upscale?: ImageUpscaleParams
     }) => {
-      const text = prompt.trim()
+      const texts = prompts.map(p => p.trim()).filter(Boolean)
       const customDefs = await customPlaceholderDefs(token)
       const usage = createPlaceholderUsage()
       const ids: string[] = []
-      for (let index = 0; index < clampGenerateCount(count); index += 1) {
-        const started = await startImageJob(token, {
-          capability,
-          prompt: expandPromptPlaceholders(text, usage, customDefs).trim(),
-          prompt_template: text,
-          width,
-          height,
-          workflow: 'txt2img',
-          override_negative: false,
-          upscale,
-        })
-        ids.push(started.job_id)
+      try {
+        for (const text of texts) {
+          for (let index = 0; index < clampGenerateCount(count); index += 1) {
+            const started = await startImageJob(token, {
+              capability,
+              prompt: expandPromptPlaceholders(text, usage, customDefs).trim(),
+              prompt_template: text,
+              width,
+              height,
+              workflow: 'txt2img',
+              override_negative: false,
+              upscale,
+            })
+            ids.push(started.job_id)
+          }
+          recordPlaceholdersUsed(text)
+          void recordRecentPrompt(token, 'imggen-prompt', text).catch(() => {})
+        }
+      } finally {
+        if (ids.length > 0) void refreshRunningImageJobs()
       }
-      recordPlaceholdersUsed(text)
-      void recordRecentPrompt(token, 'imggen-prompt', text).catch(() => {})
-      void refreshRunningImageJobs()
       return ids
     },
     [token, capability, refreshRunningImageJobs],
   )
 
-  return { capabilities, status, error, capability, setCapability, refresh, ready, generate }
+  /** Starts `count` txt2img jobs from one prompt; throws on the first failed submit. */
+  const generate = useCallback(
+    (args: { prompt: string; width: number; height: number; count: number; upscale?: ImageUpscaleParams }) =>
+      generateMany({ ...args, prompts: [args.prompt] }),
+    [generateMany],
+  )
+
+  return { capabilities, status, error, capability, setCapability, refresh, ready, generate, generateMany }
 }
 
 /** The user's own `{name}` placeholders; optional — built-in ones work without them. */

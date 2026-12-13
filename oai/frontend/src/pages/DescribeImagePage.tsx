@@ -11,6 +11,7 @@ import {
   FolderOpen,
   ImagePlus,
   ImageUp,
+  Images,
   Loader2,
   PanelLeftClose,
   PanelLeftOpen,
@@ -59,6 +60,7 @@ import {
   DESCRIBE_NEW_PANEL,
   DescribeHistorySidebar,
 } from '../components/describe/DescribeHistorySidebar'
+import { DescribeBatchGenerateDialog } from '../components/describe/DescribeBatchGenerateDialog'
 import { QuickGenerateDialog } from '../components/imggen/QuickGenerateDialog'
 import { useAuth } from '../contexts/AuthContext'
 import { useProgress } from '../contexts/ProgressContext'
@@ -149,6 +151,7 @@ export default function DescribeImagePage() {
   const [dragOver, setDragOver] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [generateOpen, setGenerateOpen] = useState(false)
+  const [batchOpen, setBatchOpen] = useState(false)
 
   const [jobs, setJobs] = useState<DescribeJob[]>([])
   const [jobsLoading, setJobsLoading] = useState(true)
@@ -598,6 +601,7 @@ export default function DescribeImagePage() {
   const status = selectedJob?.status
   const isRunning = status != null && !TERMINAL.has(status)
   const canRetry = status === 'failed' || status === 'canceled'
+  const hasResults = jobs.some(job => Boolean(job.result?.trim()))
 
   return (
     <div
@@ -634,6 +638,18 @@ export default function DescribeImagePage() {
           <h1 className="min-w-0 flex-1 truncate font-display text-sm font-semibold">
             {viewingJob && selectedJob ? jobTitle(selectedJob.prompt) : 'New analysis'}
           </h1>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => setBatchOpen(true)}
+            disabled={!hasResults}
+            title="Generate images from the last prompts"
+            aria-label="Generate last prompts"
+            data-testid="describe-batch-open"
+          >
+            <Images className="size-4" />
+          </Button>
           {viewingJob && selectedJob && (
             <Button
               type="button"
@@ -1087,6 +1103,14 @@ export default function DescribeImagePage() {
           open={generateOpen}
           onOpenChange={setGenerateOpen}
           prompt={selectedJob.result}
+          token={token}
+        />
+      )}
+      {batchOpen && token && (
+        <DescribeBatchGenerateDialog
+          open={batchOpen}
+          onOpenChange={setBatchOpen}
+          jobs={jobs}
           token={token}
         />
       )}

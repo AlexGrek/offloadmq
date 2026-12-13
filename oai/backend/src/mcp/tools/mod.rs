@@ -2,6 +2,7 @@
 //! `docs/mcp.md`); keep the two in step when either changes.
 
 mod bg_remover;
+mod guides;
 mod image_tools;
 mod images;
 mod model_wars;
@@ -27,6 +28,7 @@ pub fn definitions() -> Vec<Value> {
     defs.extend(placeholders::definitions());
     defs.extend(personas::definitions());
     defs.extend(worlds::definitions());
+    defs.extend(guides::definitions());
     defs
 }
 
@@ -41,6 +43,7 @@ pub async fn call(ctx: &ToolContext, name: &str, args: Value) -> Option<ToolOutp
         n if placeholders::handles(n) => placeholders::call(ctx, n, args).await,
         n if personas::handles(n) => personas::call(ctx, n, args).await,
         n if worlds::handles(n) => worlds::call(ctx, n, args).await,
+        n if guides::handles(n) => guides::call(ctx, n, args).await,
         _ => return None,
     };
     Some(result.unwrap_or_else(ToolOutput::from))
@@ -175,7 +178,8 @@ mod tests {
                     || prompts::handles(name)
                     || placeholders::handles(name)
                     || personas::handles(name)
-                    || worlds::handles(name),
+                    || worlds::handles(name)
+                    || guides::handles(name),
                 "{name}"
             );
         }

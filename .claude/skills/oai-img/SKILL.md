@@ -732,3 +732,13 @@ through the existing `ImggenRouteState.usePrompt`. See `oai/docs/oai-prompt-stud
 N independent `startImageJob` submits, records the prompt in `imggen-prompt`). Used by Describe Image
 (`testIdPrefix` default `describe-generate`) and Prompt Studio's Generate action / prompt editor.
 The dialog deliberately does not focus the prompt field on open.
+
+**Generate last N prompts** — `components/describe/DescribeBatchGenerateDialog.tsx`, opened by the
+icon-only `describe-batch-open` button in the Describe header (disabled with no finished results;
+`testIdPrefix` `describe-batch`). Takes the newest N (3/5/8/10, default 5) Describe results from the
+page's job list as editable cards, each with a ✕ (`describe-batch-card-remove-{id}`) that only drops it
+from the batch — it never deletes the job. Model / size / images-per-prompt apply to every card; the ✨
+button reverses substitutions across all cards (`reverseManyTexts`, one lookup of placeholders +
+exclusions). Submit goes through `useQuickTxt2Img().generateMany`, which shares **one** placeholder-usage
+map across the whole batch (no repeated `{color}` values across prompts). Prompts × images is capped at
+48. Mocked e2e: `oai/e2e/tests/describe-batch-generate.spec.ts`.

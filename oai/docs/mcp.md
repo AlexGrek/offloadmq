@@ -78,6 +78,7 @@ and URL `…/mcp`. CORS on `/mcp` and the OAuth endpoints allows any origin.
 | `persona_chat` | `oai persona chat` | Sends and waits for the reply; latest chat unless `chat_id` / `new_chat` |
 | `list_persona_chats` / `get_persona_chat` | `oai persona chats` / `history` | |
 | `expand_prompt` | `oai image placeholders expand` | Same expander as `generate_images`; resolves `{?}` (unless `resolve_names:false`); reports unknown tokens |
+| `model_choice_guide` | — | Static, no arguments. Returns the benchmark-based guide for choosing between `imggen.krea2_turbo_no_refine` (default) and `imggen.krea2_turbo_qwen` (Refine). Source: `backend/src/mcp/tools/model_choice_guide.md`, compiled into the binary with `include_str!` |
 
 The CLI and this table should stay in step: a new `oai image` / `oai persona` feature gets a tool here too.
 
