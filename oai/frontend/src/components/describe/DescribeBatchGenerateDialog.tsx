@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Loader2, RefreshCw, X } from 'lucide-react'
+import { Loader2, Minus, Plus, RefreshCw, X } from 'lucide-react'
 import { ImageSizePicker } from '@/components/ImageSizePicker'
 import { reverseManyTexts, useReverseEffect } from '@/hooks/useReverseSubstitutions'
 import { useResetOnChange } from '@/hooks/useResetOnChange'
@@ -33,8 +33,15 @@ const TID = 'describe-batch'
 const tid = (suffix: string) => `${TID}-${suffix}`
 
 /** How many recent results can be pulled in at once. */
-const LAST_N_PRESETS = [3, 5, 8, 10] as const
+const MIN_LAST_N = 1
+const MAX_LAST_N = 50
 const DEFAULT_LAST_N = 5
+
+function clampLastN(raw: string | number): number {
+  const n = typeof raw === 'number' ? raw : parseInt(raw, 10)
+  if (!Number.isFinite(n)) return MIN_LAST_N
+  return Math.min(MAX_LAST_N, Math.max(MIN_LAST_N, Math.trunc(n)))
+}
 /** Upper bound on prompts × images, so one click cannot flood the queue. */
 const MAX_BATCH_RUNS = 48
 
@@ -78,7 +85,8 @@ export function DescribeBatchGenerateDialog({
     refresh: refreshCapabilities,
   } = models
   const contentRef = useRef<HTMLDivElement>(null)
-  const [lastN, setLastN] = useState<number>(DEFAULT_LAST_N)
+  const [lastNInput, setLastNInput] = useState(String(DEFAULT_LAST_N))
+  const lastN = clampLastN(lastNInput)
   const [cards, setCards] = useState<Card[]>([])
   const [size, setSize] = useState<readonly [number, number]>(() =>
     rememberedImageSize([MODE_DEFAULTS.txt2img.width, MODE_DEFAULTS.txt2img.height]),
@@ -179,27 +187,45 @@ export function DescribeBatchGenerateDialog({
         </DialogHeader>
         <DialogBody className="space-y-4">
           <div className="space-y-1.5">
-            <Label>How many recent prompts</Label>
-            <div
-              className="flex flex-wrap gap-1.5"
-              role="group"
-              aria-label="Number of recent prompts"
-              data-testid={tid('n-presets')}
-            >
-              {LAST_N_PRESETS.map(preset => (
-                <Button
-                  key={preset}
-                  type="button"
-                  variant={lastN === preset ? 'default' : 'outline'}
-                  size="sm"
-                  onClick={() => setLastN(preset)}
-                  aria-pressed={lastN === preset}
-                  className="min-w-10 flex-1 font-mono tabular-nums"
-                  data-testid={tid(`n-preset-${preset}`)}
-                >
-                  {preset}
-                </Button>
-              ))}
+            <Label htmlFor={tid('n')}>How many recent prompts</Label>
+            <div className="flex items-center gap-1.5" data-testid={tid('n-stepper')}>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-11 shrink-0"
+                onClick={() => setLastNInput(String(clampLastN(lastN - 1)))}
+                disabled={lastN <= MIN_LAST_N}
+                aria-label="Fewer recent prompts"
+                data-testid={tid('n-minus')}
+              >
+                <Minus className="size-4" />
+              </Button>
+              <Input
+                id={tid('n')}
+                type="number"
+                inputMode="numeric"
+                min={MIN_LAST_N}
+                max={MAX_LAST_N}
+                value={lastNInput}
+                onChange={e => setLastNInput(e.target.value)}
+                onBlur={() => setLastNInput(String(lastN))}
+                aria-label="Number of recent prompts"
+                className="min-h-11 text-center font-mono tabular-nums"
+                data-testid={tid('n')}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-11 shrink-0"
+                onClick={() => setLastNInput(String(clampLastN(lastN + 1)))}
+                disabled={lastN >= MAX_LAST_N}
+                aria-label="More recent prompts"
+                data-testid={tid('n-plus')}
+              >
+                <Plus className="size-4" />
+              </Button>
             </div>
           </div>
 

@@ -24,7 +24,7 @@ tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 futures = "0.3"
-reqwest = { version = "0.12", features = ["json", "multipart", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["charset", "http2", "json", "multipart", "rustls-tls", "system-proxy"] }
 urlencoding = "2"
 kamadak-exif = "0.6"
 little_exif = "0.6"
@@ -43,3 +43,10 @@ png = "0.18"
 tokio = { version = "1", features = ["test-util"] }
 image = "0.25"
 tower = { version = "0.5", features = ["util"] }
+
+# Keep panic = "unwind" (the default): `services::subprocess::blocking` relies on
+# catching panics from `spawn_blocking` tasks rather than aborting the whole server.
+[profile.release]
+strip = "symbols"
+lto = "thin"
+codegen-units = 1

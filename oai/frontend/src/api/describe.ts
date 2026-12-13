@@ -16,6 +16,12 @@ export interface DescribeJob {
   offload_task_id: string | null
   created_at: string
   updated_at: string
+  /** When an agent began executing the task (null while queued / for older jobs). */
+  started_at: string | null
+  /** Seconds waiting before an agent began work. Never summed with `execution_seconds`. */
+  queued_seconds: number | null
+  /** Seconds an agent spent executing; set once the job is completed. */
+  execution_seconds: number | null
 }
 
 export interface StartDescribeJobRequest {

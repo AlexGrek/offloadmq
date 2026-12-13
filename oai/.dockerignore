@@ -1,3 +1,21 @@
+# BuildKit caches and local dev storage/secrets
+.buildx-cache/
+.buildx-cache-new/
+.data/
+backend/.data/
+backend/.env
+
 # Rust build artifacts (local cargo build; image uses its own target cache)
 backend/target/
 target/
+
+# Frontend dependencies (frontend/dist/ is pre-built on host and copied in)
+frontend/node_modules/
+
+# Subdirectories unused by the Docker build
+ci/
+cli/
+docs/
+e2e/
+helm-chart/
+itests/

@@ -3,6 +3,7 @@ import { Eye, Loader2, Plus } from 'lucide-react'
 import { capabilityBaseLabel } from '@/lib/modelAvailability'
 import { cn } from '@/lib/utils'
 import { imageThumbnailUrl } from '../../api/images'
+import { formatDuration } from '../../lib/imggen'
 import type { DescribeJob } from '../../api/describe'
 
 const TERMINAL = new Set(['completed', 'failed', 'canceled'])
@@ -156,7 +157,10 @@ const DescribeRow = memo(function DescribeRow({
           ) : job.status === 'failed' ? (
             <span className="text-[10px] font-medium text-destructive">Failed</span>
           ) : job.status === 'completed' ? (
-            <span className="text-[10px] text-muted-foreground">Completed</span>
+            <span className="text-[10px] text-muted-foreground" data-testid={`describe-item-time-${job.job_id}`}>
+              Completed
+              {job.execution_seconds != null && ` · ${formatDuration(job.execution_seconds)}`}
+            </span>
           ) : (
             <span className="text-[10px] capitalize text-muted-foreground">{job.status}</span>
           )}

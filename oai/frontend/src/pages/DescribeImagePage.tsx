@@ -72,6 +72,7 @@ import { ToolSidebar } from '../components/ToolSidebar'
 import RescaleControls from '../components/imggen/RescaleControls'
 import {
   appendInputs,
+  formatDuration,
   rescaleDataPrep,
   type RescaleState,
 } from '../lib/imggen'
@@ -106,6 +107,8 @@ function describeJobFingerprint(job: DescribeJob): string {
     job.offload_cap ?? '',
     job.offload_task_id ?? '',
     job.result ?? '',
+    job.started_at ?? '',
+    job.execution_seconds ?? '',
   ].join('|')
 }
 
@@ -926,6 +929,20 @@ export default function DescribeImagePage() {
                         {capabilityBaseLabel(selectedJob.capability)} ·{' '}
                         {selectedJob.status.replace(/_/g, ' ')}
                       </p>
+                      {(selectedJob.queued_seconds != null || selectedJob.execution_seconds != null) && (
+                        <p className="font-mono text-xs text-muted-foreground" data-testid="describe-job-timing">
+                          {[
+                            selectedJob.queued_seconds != null
+                              ? `Queued ${formatDuration(selectedJob.queued_seconds)}`
+                              : null,
+                            selectedJob.execution_seconds != null
+                              ? `Ran ${formatDuration(selectedJob.execution_seconds)}`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      )}
                     </div>
 
                     {/* Actions */}

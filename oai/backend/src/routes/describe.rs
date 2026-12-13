@@ -97,6 +97,28 @@ pub struct JobDetailsResponse {
     pub offload_task_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// RFC3339 time the vision task began executing on an agent (null while queued,
+    /// and for jobs that ran before this was recorded).
+    pub started_at: Option<String>,
+    /// Seconds from creation until the agent began work. Distinct from
+    /// `execution_seconds` — the two are never summed.
+    pub queued_seconds: Option<f64>,
+    /// Seconds the agent spent executing; set once the job is `completed`.
+    pub execution_seconds: Option<f64>,
+}
+
+/// `(queued, executing)` seconds for a job. Execution is measured from the agent's
+/// start to the terminal write that sets `updated_at`, so it is only reported for a
+/// completed job (a failed row may have been failed later by the stale-job reaper).
+fn job_timings(job: &image_analysis::ImageAnalysisJob) -> (Option<f64>, Option<f64>) {
+    let Some(started) = job.started_at else {
+        return (None, None);
+    };
+    type Time = chrono::DateTime<chrono::FixedOffset>;
+    let seconds = |from: Time, to: Time| (to - from).num_milliseconds().max(0) as f64 / 1000.0;
+    let queued = Some(seconds(job.created_at, started));
+    let executing = (job.status == "completed").then(|| seconds(started, job.updated_at));
+    (queued, executing)
 }
 
 pub async fn list_jobs(
@@ -158,6 +180,7 @@ pub async fn delete_job(
 }
 
 fn job_details_response(job: image_analysis::ImageAnalysisJob) -> JobDetailsResponse {
+    let (queued_seconds, execution_seconds) = job_timings(&job);
     JobDetailsResponse {
         job_id: job.id.to_string(),
         status: job.status,
@@ -171,5 +194,60 @@ fn job_details_response(job: image_analysis::ImageAnalysisJob) -> JobDetailsResp
         offload_task_id: job.offload_task_id,
         created_at: job.created_at.to_rfc3339(),
         updated_at: job.updated_at.to_rfc3339(),
+        started_at: job.started_at.map(|t| t.to_rfc3339()),
+        queued_seconds,
+        execution_seconds,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{DateTime, FixedOffset};
+
+    fn at(s: &str) -> DateTime<FixedOffset> {
+        DateTime::parse_from_rfc3339(s).unwrap()
+    }
+
+    fn job(status: &str, started: Option<&str>) -> image_analysis::ImageAnalysisJob {
+        image_analysis::ImageAnalysisJob {
+            id: 1,
+            user_id: 1,
+            created_at: at("2026-12-13T10:00:00Z"),
+            updated_at: at("2026-12-13T10:00:42.500Z"),
+            status: status.into(),
+            prompt: String::new(),
+            response_format: None,
+            capability: "llm.vision".into(),
+            input_image_id: None,
+            offload_cap: None,
+            offload_task_id: None,
+            offload_bucket_uid: None,
+            result: None,
+            stage: None,
+            error: None,
+            data_preparation: None,
+            external_resize: false,
+            started_at: started.map(at),
+            typical_runtime_seconds: None,
+        }
+    }
+
+    #[test]
+    fn completed_job_reports_queue_wait_and_run_time() {
+        let (queued, ran) = job_timings(&job("completed", Some("2026-12-13T10:00:10Z")));
+        assert_eq!(queued, Some(10.0));
+        assert_eq!(ran, Some(32.5));
+    }
+
+    #[test]
+    fn unfinished_or_unstarted_jobs_report_no_run_time() {
+        let (queued, ran) = job_timings(&job("running", Some("2026-12-13T10:00:10Z")));
+        assert_eq!((queued, ran), (Some(10.0), None));
+        // Rows from before `started_at` was recorded have no timings at all.
+        assert_eq!(job_timings(&job("completed", None)), (None, None));
+        // A failed row's `updated_at` may come from the stale-job reaper, so no run time.
+        let failed = job("failed", Some("2026-12-13T10:00:10Z"));
+        assert_eq!(job_timings(&failed).1, None);
     }
 }

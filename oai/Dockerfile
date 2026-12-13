@@ -2,9 +2,9 @@
 # Build context: oai/ directory (the monorepo sub-project root).
 # Frontend must be built on the host before running docker build (frontend/dist/ is copied in).
 ARG TARGETPLATFORM=linux/amd64
-FROM --platform=$TARGETPLATFORM rust:1.91-slim-bookworm AS builder
+FROM --platform=$TARGETPLATFORM rust:1.91-alpine3.21 AS builder
 
-RUN apt-get update && apt-get install -y pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache musl-dev
 
 WORKDIR /app
 COPY backend/Cargo.toml backend/Cargo.lock ./
@@ -15,18 +15,27 @@ RUN --mount=type=cache,id=oai-cargo-registry,target=/usr/local/cargo/registry \
 COPY backend/ ./
 RUN --mount=type=cache,id=oai-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=oai-cargo-git,target=/usr/local/cargo/git \
-    --mount=type=cache,id=oai-rust-target,target=/app/.target-cache \
+    --mount=type=cache,id=oai-rust-target-musl,target=/app/.target-cache \
     CARGO_TARGET_DIR=/app/.target-cache cargo build --release --locked && \
     cp /app/.target-cache/release/oai-backend /app/oai-backend
 
-FROM --platform=$TARGETPLATFORM debian:bookworm-slim
+FROM --platform=$TARGETPLATFORM alpine:3.21
 # Build identity (short git hash), set by Taskfile docker build/release.
-# Baked here in the slim stage only, so it never busts the cargo build cache.
+# Baked here in the runtime stage only, so it never busts the cargo build cache.
 # Reported by GET /api/version and matched against the frontend's VITE_APP_VERSION.
 ARG OAI_BUILD_VERSION=dev
-# libvips-tools provides the vips/vipsthumbnail/vipsheader CLIs that image_processing.rs
-# shells out to for resize/reencode — spawned as subprocesses, not linked in-process.
-RUN apt-get update && apt-get install -y ca-certificates ffmpeg libvips-tools && rm -rf /var/lib/apt/lists/*
+# vips-tools (+ format modules for HEIF/AVIF, HEIC via libde265, JPEG-XL, and BMP via
+# Magick) provides the vipsthumbnail/vipsheader CLIs that image_processing.rs shells out
+# to; ffmpeg handles video thumbnails and Movie Studio frame extraction / H.264 concat.
+RUN apk add --no-cache \
+    ca-certificates \
+    ffmpeg \
+    imagemagick \
+    libde265 \
+    vips-heif \
+    vips-jxl \
+    vips-magick \
+    vips-tools
 
 WORKDIR /app
 COPY --from=builder /app/oai-backend ./oai-backend
