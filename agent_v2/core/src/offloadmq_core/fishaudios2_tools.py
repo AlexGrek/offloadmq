@@ -134,7 +134,7 @@ def run(
 ) -> str:
     log(label)
     output: dict[str, Any] = {}
-    code = run_process(argv, work, env, b"", tick, output, hide_window=True)
+    code = run_process(argv, work, env, b"", tick, output, hide_window=True, output_limit=128 * 2**20)
     if code == 3010 and reboot_code:
         raise FishAudioInstallError("Restart Windows to finish installing the C++ build tools, then retry")
     if code:

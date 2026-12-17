@@ -173,6 +173,7 @@ def run_process(
     prefix: str = "",
     *,
     hide_window: bool = False,
+    output_limit: int = MAX_CAPTURE,
 ) -> int:
     # Files avoid pipe deadlocks and unbounded in-memory communicate buffers.
     with (
@@ -208,24 +209,24 @@ def run_process(
             while process.poll() is None:
                 tick()
                 if (
-                    os.fstat(out.fileno()).st_size > MAX_CAPTURE
-                    or os.fstat(err.fileno()).st_size > MAX_CAPTURE
+                    os.fstat(out.fileno()).st_size > output_limit
+                    or os.fstat(err.fileno()).st_size > output_limit
                 ):
-                    raise ValueError("Process output exceeded 8 MiB per stream")
+                    raise ValueError(f"Process output exceeded {output_limit / 2**20:g} MiB per stream")
                 time.sleep(0.1)
             tick()
             if (
-                os.fstat(out.fileno()).st_size > MAX_CAPTURE
-                or os.fstat(err.fileno()).st_size > MAX_CAPTURE
+                os.fstat(out.fileno()).st_size > output_limit
+                or os.fstat(err.fileno()).st_size > output_limit
             ):
-                raise ValueError("Process output exceeded 8 MiB per stream")
+                raise ValueError(f"Process output exceeded {output_limit / 2**20:g} MiB per stream")
             return process.returncode
         finally:
             # Also reap background children left behind by a successful parent.
             try:
                 _kill(process, job)
             finally:
-                _capture_output(process, out, err, output, prefix)
+                _capture_output(process, out, err, output, prefix, tail=output_limit > MAX_CAPTURE)
 
 
 def _capture_output(
@@ -234,9 +235,12 @@ def _capture_output(
     err: Any,
     output: dict[str, Any],
     prefix: str,
+    *,
+    tail: bool = False,
 ) -> None:
-    out.seek(0)
-    err.seek(0)
+    for file in (out, err):
+        size = os.fstat(file.fileno()).st_size
+        file.seek(max(0, size - MAX_CAPTURE) if tail else 0)
     output[prefix + "stdout"] = out.read(MAX_CAPTURE).decode("utf-8", errors="replace")
     output[prefix + "stderr"] = err.read(MAX_CAPTURE).decode("utf-8", errors="replace")
     output[prefix + "return_code"] = process.returncode
