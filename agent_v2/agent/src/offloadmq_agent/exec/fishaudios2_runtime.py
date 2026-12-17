@@ -17,7 +17,7 @@ from typing import Any
 
 CAPABILITY = "tts.fishaudios2"
 SOURCE_URL = "https://github.com/rodrigomatta/s2.cpp.git"
-BUILD_VERSION = 1
+BUILD_VERSION = 2
 SOURCE_REV = "2c33261938da1a41d713768b1b391b4d368d7d2c"
 ASSET_URL = "https://huggingface.co/rodrigomt/s2-pro-gguf/resolve/a7320690b5585b03b20ed6484b55926f3015f48d"
 LICENSE_URL = "https://huggingface.co/fishaudio/s2-pro/blob/main/LICENSE.md"
@@ -56,7 +56,13 @@ def runtime_root() -> Path:
     return local / "OffloadMQ" / "fishaudios2"
 
 
+def managed_cuda() -> Path:
+    return runtime_root() / "tools" / "cuda-12.8.1"
+
+
 def cuda_toolkit() -> Path | None:
+    if (managed_cuda() / "bin" / "nvcc.exe").is_file():
+        return managed_cuda()
     if nvcc := shutil.which("nvcc"):
         return Path(nvcc).parent.parent
     if cuda := os.environ.get("CUDA_PATH"):
@@ -139,9 +145,9 @@ def executable_identity(executable: Path) -> list[int]:
     return [stat.st_size, stat.st_mtime_ns]
 
 
-def build_metadata(config: Config) -> dict[str, Any]:
+def build_metadata(config: Config, executable: Path | None = None) -> dict[str, Any]:
     return {"revision": SOURCE_REV, "build": BUILD_VERSION,
-            "executable": executable_identity(config.executable)}
+            "executable": executable_identity(executable or config.executable)}
 
 
 def built(config: Config) -> bool:

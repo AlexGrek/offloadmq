@@ -6,21 +6,17 @@ TTS result contract. OAI can pick it from its existing TTS model list.
 
 ## Install on Windows
 
-1. Install Git for Windows, CMake 3.31 or newer, and Visual Studio 2022 Build
-   Tools with **Desktop development with C++** and a Windows SDK.
-2. For **CUDA**, install the NVIDIA driver and CUDA Toolkit with Visual Studio
-   integration. Use CUDA 12.8 or newer for RTX 50-series. For **Vulkan**, install
-   the GPU's Vulkan-capable driver and LunarG's Vulkan SDK with `glslc`. **CPU**
-   uses the C++ toolchain alone. Restart the agent after installing system tools
-   so it sees the updated environment.
-3. Open **Fish Audio S2** in the agent UI. Choose the backend and quantization,
+1. For **CUDA** or **Vulkan**, install the GPU vendor's current Windows
+   driver. **CPU** works without a GPU driver.
+2. Open **Fish Audio S2** in the agent UI. Choose the backend and quantization,
    review the [Fish Audio Research License](https://huggingface.co/fishaudio/s2-pro/blob/main/LICENSE.md),
    accept it, and save the settings. Click **Install** and watch the log.
-4. The installer fetches a pinned s2.cpp revision and its GGML submodule,
-   builds the Windows executable, downloads and verifies the model and tokenizer,
-   then synthesizes a test line. The agent advertises the capability after a
-   successful check and rescan. Commercial use requires a separate Fish Audio
-   license.
+3. The agent sets up its build tools and selected backend SDK as needed. If
+   the machine lacks Visual Studio 2022 C++ tools, Windows may ask for
+   administrator approval to install them. The agent then builds a pinned
+   s2.cpp revision, verifies its model downloads and synthesizes a test line.
+   A successful check and rescan makes the capability available. Commercial
+   use requires a separate Fish Audio license.
 
 The runtime and model files are under `%LOCALAPPDATA%\OffloadMQ\fishaudios2`.
 The installation is per Windows user. It uses the existing Windows agent
@@ -53,7 +49,7 @@ omq fishaudios2 uninstall --yes
 ```
 
 Refresh capabilities or restart the running agent after CLI changes. The agent
-UI requests a capability refresh automatically. Uninstall removes binaries and
+UI requests a capability refresh automatically. Uninstall removes agent-managed build tools, binaries and
 model downloads and preserves user-created voice profiles.
 
 ## Task contract

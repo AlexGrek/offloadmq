@@ -66,7 +66,7 @@ def runtime(tmp_path, monkeypatch):
         downloads.append(url)
         return Download()
 
-    monkeypatch.setattr(installer.requests, "get", get)
+    monkeypatch.setattr(installer.tools.requests, "get", get)
 
     builds = []
 
@@ -131,7 +131,7 @@ def test_bad_download_does_not_publish(runtime, monkeypatch):
     monkeypatch.setitem(rt.MODELS, "q8_0", rt.Asset("model.gguf", len(ASSET_BYTES), "0" * 64))
     with pytest.raises(installer.FishAudioInstallError, match="SHA-256"):
         installer.install(SETTINGS)
-    assert not config.executable.exists() and not config.stamp.exists()
+    assert config.executable.exists() and not config.stamp.exists()
     assert not list(runtime[0].glob("install-*"))
 
 
@@ -253,8 +253,35 @@ def test_download_cancellation_does_not_activate_runtime(runtime, monkeypatch):
             cancel.set()
             yield ASSET_BYTES
 
-    monkeypatch.setattr(installer.requests, "get", lambda *args, **kwargs: CancelledDownload())
+    monkeypatch.setattr(installer.tools.requests, "get", lambda *args, **kwargs: CancelledDownload())
     with pytest.raises(installer.FishAudioInstallError, match="cancelled"):
         installer.install(SETTINGS, cancelled=cancel.is_set)
     assert not rt.status(SETTINGS)["ready"]
     assert not list(runtime[0].glob("install-*"))
+
+
+def test_portable_tools_install_verified_archives_and_reuse_them(tmp_path, monkeypatch):
+    from zipfile import ZipFile
+
+    data = io.BytesIO()
+    with ZipFile(data, "w") as archive:
+        archive.writestr("sdk/bin/tool.exe", b"tool")
+    content = data.getvalue()
+    requests_count = []
+
+    class ToolDownload(Download):
+        def iter_content(self, **kwargs):
+            yield content
+
+    def get(url, **kwargs):
+        requests_count.append(url)
+        return ToolDownload()
+
+    tools = installer.tools
+    monkeypatch.setattr(tools.requests, "get", get)
+    download = tools.Download("https://example.test/sdk.zip", hashlib.sha256(content).hexdigest(), len(content))
+    destination = tmp_path / "sdk"
+    for _ in range(2):
+        path = tools._portable(destination, "bin/tool.exe", (download,), True, print, lambda: None)
+        assert Path(path).read_bytes() == b"tool"
+    assert requests_count == [download.url]
