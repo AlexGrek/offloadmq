@@ -143,6 +143,17 @@ def check_kokoro() -> CapResult:
     return CapResult([cap], True, "tts.kokoro", reason)
 
 
+def check_fishaudios2() -> CapResult:
+    from offloadmq_agent.exec import fishaudios2_runtime as runtime
+    from offloadmq_agent.settings_util import load_agent_settings
+
+    state = runtime.status(load_agent_settings())
+    if not state["ready"]:
+        return CapResult([], False, runtime.CAPABILITY, state["summary"])
+    voices = ";".join(state["voices"])
+    return CapResult([f"{runtime.CAPABILITY}[{voices}]"], True, runtime.CAPABILITY, state["summary"])
+
+
 def _parse_kokoro_voices(response: "Any") -> list[str]:
     """Extract voice names from a /v1/audio/voices response, return [] on any parse failure."""
     try:
@@ -475,6 +486,7 @@ _CHECKS: List[Callable[[], CapResult]] = [
     check_shellcmd,
     check_docker,
     check_kokoro,
+    check_fishaudios2,
     check_comfyui,
     check_world_splat,
     check_world_pano360,

@@ -4,6 +4,9 @@ import type {
   BgRemoveDoctorReport,
   BgRemoveStatus,
   CapabilitiesState,
+  FishAudioS2DoctorReport,
+  FishAudioS2Settings,
+  FishAudioS2Status,
   MirrorDoctorReport,
   MirrorStatus,
   Pano360DoctorReport,
@@ -164,6 +167,15 @@ export const api = {
     request<{ ok: boolean; capabilities: string[]; reason: string }>(
       "/ollama/status"
     ),
+  getFishAudioS2: () => request<FishAudioS2Status>("/fishaudios2/status"),
+  saveFishAudioS2: (settings: Partial<FishAudioS2Settings>) =>
+    request<FishAudioS2Status>("/fishaudios2/settings", { method: "POST", body: JSON.stringify(settings) }),
+  installFishAudioS2: (force: boolean) =>
+    request<FishAudioS2Status>("/fishaudios2/install", { method: "POST", body: JSON.stringify({ force }) }),
+  doctorFishAudioS2: () => request<FishAudioS2DoctorReport>("/fishaudios2/doctor", { method: "POST" }),
+  repairFishAudioS2: () => request<FishAudioS2Status>("/fishaudios2/repair", { method: "POST" }),
+  uninstallFishAudioS2: () => request<FishAudioS2Status>("/fishaudios2/uninstall", { method: "POST" }),
+  cancelFishAudioS2: () => request<FishAudioS2Status>("/fishaudios2/cancel", { method: "POST" }),
   getSharpStatus: () => request<SharpStatus>("/sharp/status"),
   saveSharpSettings: (p: {
     sharp_venv_dir?: string;

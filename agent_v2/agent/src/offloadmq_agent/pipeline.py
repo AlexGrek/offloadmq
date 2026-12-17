@@ -311,8 +311,9 @@ async def run_routed_task(
     if ctx.cancelled:
         raise TaskCancelled()
 
-    if task.capability.startswith("llm-runtime."):
-        with tempfile.TemporaryDirectory(prefix="offload-llm-runtime-") as work:
+    if task.capability == "tts.fishaudios2" or task.capability.startswith("llm-runtime."):
+        # Reference audio and runtime-app input files live only for this task.
+        with tempfile.TemporaryDirectory(prefix="offload-task-") as work:
             return await asyncio.to_thread(
                 _run_sync_pipeline, task, ctx, inner, progress_hook, Path(work)
             )

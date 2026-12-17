@@ -451,6 +451,105 @@ def sharp_uninstall(
 
 
 # ------------------------------------------------------------------
+# Fish Audio S2 Pro (Windows)
+# ---------------------------------------------------------------------------
+
+fishaudios2_app = typer.Typer(help="Install and manage native Fish Audio S2 Pro on Windows x64.")
+app.add_typer(fishaudios2_app, name="fishaudios2")
+
+
+@fishaudios2_app.command("status")
+def fishaudios2_status() -> None:
+    state = _orch().get_fishaudios2_status()
+    _plain(state["summary"])
+    _plain(state["dir"])
+    if state["ready"]:
+        _plain("Voices: " + ", ".join(state["voices"]))
+    else:
+        raise typer.Exit(1)
+
+
+@fishaudios2_app.command("config")
+def fishaudios2_config(
+    backend: str | None = typer.Option(None, help="cuda, vulkan, or cpu"),
+    quantization: str | None = typer.Option(None, help="q8_0, q6_k, or q4_k_m"),
+    device: int | None = typer.Option(None, min=0, max=255),
+    gpu_layers: int | None = typer.Option(None, min=0, max=36, help="0 uses all GPU layers"),
+    codec_cpu: bool | None = typer.Option(None, "--codec-cpu/--codec-gpu"),
+) -> None:
+    try:
+        state = _orch().update_fishaudios2_settings({
+            "fishaudios2_backend": backend,
+            "fishaudios2_quantization": quantization,
+            "fishaudios2_device": device,
+            "fishaudios2_gpu_layers": gpu_layers,
+            "fishaudios2_codec_cpu": codec_cpu,
+        })
+    except (RuntimeError, ValueError) as exc:
+        _plain(str(exc))
+        raise typer.Exit(1) from exc
+    _plain(state["summary"])
+    for key, value in state["settings"].items():
+        _plain(f"{key}={value}")
+
+
+@fishaudios2_app.command("install")
+def fishaudios2_install_cmd(
+    accept_license: bool = typer.Option(False, "--accept-license", help="Accept the Fish Audio Research License"),
+    force: bool = typer.Option(False, "--force", help="Rebuild s2.cpp and verify the model again"),
+) -> None:
+    from offloadmq_core import fishaudios2_install as installer
+
+    orch = _orch()
+    try:
+        installer.check_supported()
+        if accept_license:
+            orch.update_fishaudios2_settings({"fishaudios2_license_accepted": True})
+        installer.install(orch.get_settings().model_dump(), _plain, force)
+    except (RuntimeError, ValueError, OSError) as exc:
+        _plain(str(exc))
+        if not orch.get_settings().fishaudios2_license_accepted:
+            _plain(installer.rt.LICENSE_URL)
+        raise typer.Exit(1) from exc
+    _plain("Rescan any running agent to advertise tts.fishaudios2.")
+
+
+@fishaudios2_app.command("doctor")
+def fishaudios2_doctor(fix: bool = typer.Option(False, "--fix", help="Repair the runtime or model")) -> None:
+    from offloadmq_core import fishaudios2_install as installer
+
+    settings = _orch().get_settings().model_dump()
+    try:
+        if fix:
+            installer.repair(settings, _plain)
+            _plain("Rescan any running agent after repair.")
+            return
+        report = installer.doctor(settings)
+    except (RuntimeError, ValueError, OSError) as exc:
+        _plain(str(exc))
+        raise typer.Exit(1) from exc
+    for check in report["checks"]:
+        _plain(f"{'PASS' if check['ok'] else 'CHECK'}  {check['name']}: {check['detail']}")
+    if not report["ok"]:
+        raise typer.Exit(1)
+
+
+@fishaudios2_app.command("uninstall")
+def fishaudios2_uninstall(yes: bool = typer.Option(False, "--yes", "-y")) -> None:
+    from offloadmq_core import fishaudios2_install as installer
+
+    try:
+        installer.check_supported()
+        if not yes:
+            typer.confirm("Remove the Fish Audio runtime and model downloads?", abort=True)
+        installer.uninstall(_plain)
+    except (RuntimeError, OSError) as exc:
+        _plain(str(exc))
+        raise typer.Exit(1) from exc
+    _plain("Rescan any running agent to withdraw tts.fishaudios2.")
+
+
+# ---------------------------------------------------------------------------
 # bgremove
 # ------------------------------------------------------------------
 

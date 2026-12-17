@@ -335,3 +335,31 @@ export type MirrorDoctorReport = {
   action: "install" | "reinstall" | null;
   checks: { name: string; ok: boolean; detail: string }[];
 };
+
+export type FishAudioS2Settings = {
+  fishaudios2_license_accepted: boolean;
+  fishaudios2_backend: "cuda" | "vulkan" | "cpu";
+  fishaudios2_quantization: "q8_0" | "q6_k" | "q4_k_m";
+  fishaudios2_device: number;
+  fishaudios2_gpu_layers: number;
+  fishaudios2_codec_cpu: boolean;
+};
+
+export type FishAudioS2Status = {
+  supported: boolean;
+  ready: boolean;
+  installed: boolean;
+  dir: string;
+  summary: string;
+  download_bytes: number;
+  voices: string[];
+  license_url: string;
+  settings: FishAudioS2Settings;
+  job: Omit<SharpJob, "action"> & { action: "install" | "repair" | "uninstall" | null };
+};
+
+export type FishAudioS2DoctorReport = {
+  ok: boolean;
+  checks: { name: string; ok: boolean; detail: string }[];
+  action: "configure" | "repair" | null;
+};

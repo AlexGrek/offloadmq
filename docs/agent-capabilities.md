@@ -337,6 +337,12 @@ Run only `node:*` images. Useful for restricting workloads to Node.js containers
 
 ### Text-to-Speech
 
+#### `tts.fishaudios2`
+
+Synthesize expressive 44.1 kHz speech locally on Windows x64 with native
+s2.cpp. Supports CUDA, Vulkan and CPU, with optional reference voice cloning.
+See [Fish Audio S2 setup and task API](fishaudios2-api.md).
+
 #### `tts.kokoro`
 
 Convert text to speech using the Kokoro TTS service. Requires Kokoro server to be running.

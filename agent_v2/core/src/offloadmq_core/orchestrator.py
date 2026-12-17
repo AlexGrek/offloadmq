@@ -54,7 +54,8 @@ from offloadmq_core.error_pool import ErrorPool, PendingLog, Severity
 from offloadmq_core.executor_pool import ExecutorPool
 from offloadmq_core.scan_state import ScanState
 from offloadmq_core.sharp_install import SharpInstallJob, SharpInstallError
-from offloadmq_core import bgremove_install, mirror_install, pano360_install, sharp_install
+from offloadmq_core.install_job import InstallJob
+from offloadmq_core import bgremove_install, fishaudios2_install, mirror_install, pano360_install, sharp_install
 from offloadmq_core.settings import SETTINGS_FILE, Settings, load_settings, save_settings
 from offloadmq_core.task_store import TaskRecord, TaskStore
 from offloadmq_core.version import get_app_version
@@ -126,6 +127,12 @@ class Orchestrator:
         "kokoro_api_url",
         "kokoro_api_key",
         "onnx_models_dir",
+        "fishaudios2_license_accepted",
+        "fishaudios2_backend",
+        "fishaudios2_quantization",
+        "fishaudios2_device",
+        "fishaudios2_gpu_layers",
+        "fishaudios2_codec_cpu",
     }
 
     def __init__(self, settings_path: Path = SETTINGS_FILE) -> None:
@@ -139,6 +146,8 @@ class Orchestrator:
         self._bgremove_job = bgremove_install.BgRemoveInstallJob()
         self._pano360_job = pano360_install.Pano360InstallJob()
         self._mirror_job = mirror_install.MirrorInstallJob()
+        self._fishaudios2_job = InstallJob("Fish Audio S2", fishaudios2_install.FishAudioInstallError)
+        self._fishaudios2_lock = threading.Lock()
         self._errors = ErrorPool()
 
         self._pool: ExecutorPool | None = None
@@ -920,6 +929,70 @@ class Orchestrator:
         return self.get_sharp_status()
 
     # ==================================================================
+    # Fish Audio S2 Pro (Windows)
+    def get_fishaudios2_status(self) -> dict[str, Any]:
+        from offloadmq_agent.exec import fishaudios2_runtime as runtime
+
+        fields = self.get_settings().model_dump()
+        return {
+            **runtime.status(fields),
+            "settings": {key: value for key, value in fields.items() if key.startswith("fishaudios2_")},
+            "license_url": runtime.LICENSE_URL,
+            "job": self._fishaudios2_job.snapshot(),
+        }
+
+    def update_fishaudios2_settings(self, fields: dict[str, Any]) -> dict[str, Any]:
+        with self._fishaudios2_lock:
+            if self._fishaudios2_job.running():
+                raise fishaudios2_install.FishAudioInstallError("Wait for the Fish Audio job to finish")
+            allowed = self.get_fishaudios2_status()["settings"]
+            if not set(fields).issubset(allowed):
+                raise ValueError("Unknown Fish Audio setting")
+            self.apply_settings(**fields)
+        return self.get_fishaudios2_status()
+
+    def start_fishaudios2_install(self, force: bool = False) -> dict[str, Any]:
+        with self._fishaudios2_lock:
+            settings = self.get_settings().model_dump()
+            fishaudios2_install.require_install(settings)
+            self._fishaudios2_job.start(
+                "install",
+                lambda log, cancelled: fishaudios2_install.install(settings, log, force, cancelled),
+                on_done=lambda _ok: self.request_capability_refresh(),
+            )
+        return self.get_fishaudios2_status()
+
+    def run_fishaudios2_doctor(self) -> dict[str, Any]:
+        if self._fishaudios2_job.running():
+            raise fishaudios2_install.FishAudioInstallError("Wait for the Fish Audio job to finish")
+        return fishaudios2_install.doctor(self.get_settings().model_dump())
+
+    def start_fishaudios2_repair(self) -> dict[str, Any]:
+        with self._fishaudios2_lock:
+            settings = self.get_settings().model_dump()
+            fishaudios2_install.require_install(settings)
+            self._fishaudios2_job.start(
+                "repair", lambda log, cancelled: fishaudios2_install.repair(settings, log, cancelled),
+                on_done=lambda _ok: self.request_capability_refresh(),
+            )
+        return self.get_fishaudios2_status()
+
+    def start_fishaudios2_uninstall(self) -> dict[str, Any]:
+        from offloadmq_agent.exec import fishaudios2_runtime as runtime
+
+        with self._fishaudios2_lock:
+            if not runtime.supported():
+                raise fishaudios2_install.FishAudioInstallError("Fish Audio S2 requires Windows x64")
+            self._fishaudios2_job.start(
+                "uninstall", fishaudios2_install.uninstall,
+                on_done=lambda _ok: self.request_capability_refresh(),
+            )
+        return self.get_fishaudios2_status()
+
+    def cancel_fishaudios2_job(self) -> dict[str, Any]:
+        self._fishaudios2_job.cancel()
+        return self.get_fishaudios2_status()
+
     # Background removal (onnx.bgremove.*) — models downloaded on demand
     # ==================================================================
 

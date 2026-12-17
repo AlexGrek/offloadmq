@@ -3,6 +3,7 @@ import { Route, Routes } from "react-router";
 import { Layout } from "@/components/Layout";
 import { CapabilitiesPage } from "@/pages/CapabilitiesPage";
 import { ComfyPage } from "@/pages/ComfyPage";
+import { FishAudioS2Page } from "@/pages/FishAudioS2Page";
 import { KokoroPage } from "@/pages/KokoroPage";
 import { SharpPage } from "@/pages/SharpPage";
 import { BgRemovePage } from "@/pages/BgRemovePage";
@@ -34,6 +35,7 @@ export default function App() {
         <Route path="comfy" element={<ComfyPage />} />
         <Route path="ollama" element={<OllamaPage />} />
         <Route path="kokoro" element={<KokoroPage />} />
+        <Route path="fishaudios2" element={<FishAudioS2Page />} />
         <Route path="sharp" element={<SharpPage />} />
         <Route path="pano360" element={<Pano360Page />} />
         <Route path="mirror" element={<MirrorPage />} />

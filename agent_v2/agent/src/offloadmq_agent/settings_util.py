@@ -12,7 +12,7 @@ def load_agent_settings() -> dict[str, Any]:
     if not SETTINGS_FILE.exists():
         return {}
     try:
-        data: dict[str, Any] = json.loads(SETTINGS_FILE.read_text())
+        data: dict[str, Any] = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
         return data
-    except (json.JSONDecodeError, OSError):
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
         return {}

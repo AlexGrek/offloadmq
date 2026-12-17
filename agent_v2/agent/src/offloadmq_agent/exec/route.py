@@ -93,6 +93,11 @@ def route_executor(cap: str) -> ExecutorFn | None:
 
         return execute_slavemode
 
+    if cap == "tts.fishaudios2":
+        from offloadmq_agent.exec.fishaudios2 import execute_fishaudios2
+
+        return execute_fishaudios2
+
     return {
         "debug.echo": None,
         "shellcmd.bash": _shellcmd,

@@ -184,3 +184,16 @@ class ParamMapSavePayload(BaseModel):
 
 def dump(model: BaseModel) -> dict[str, Any]:
     return model.model_dump(mode="json")
+
+
+class FishAudioS2SettingsPayload(BaseModel):
+    fishaudios2_license_accepted: bool | None = None
+    fishaudios2_backend: str | None = None
+    fishaudios2_quantization: str | None = None
+    fishaudios2_device: int | None = None
+    fishaudios2_gpu_layers: int | None = None
+    fishaudios2_codec_cpu: bool | None = None
+
+
+class FishAudioS2InstallPayload(BaseModel):
+    force: bool = False

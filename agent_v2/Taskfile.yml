@@ -49,6 +49,21 @@ tasks:
     cmds:
       - uv run omq sharp uninstall --yes
 
+  fishaudios2:install:
+    desc: Install the Windows Fish Audio S2 runtime; ACCEPT=1 accepts the Fish Audio Research License
+    cmds:
+      - uv run omq fishaudios2 install {{if .ACCEPT}}--accept-license{{end}}
+
+  fishaudios2:doctor:
+    desc: Check the Windows Fish Audio S2 runtime; FIX=1 repairs it
+    cmds:
+      - uv run omq fishaudios2 doctor {{if .FIX}}--fix{{end}}
+
+  fishaudios2:uninstall:
+    desc: Remove the Windows Fish Audio S2 runtime and model downloads
+    cmds:
+      - uv run omq fishaudios2 uninstall --yes
+
   # ----------------------------------------------------------------
   # Background removal (onnx.bgremove.*) — models downloaded on demand only
   # ----------------------------------------------------------------

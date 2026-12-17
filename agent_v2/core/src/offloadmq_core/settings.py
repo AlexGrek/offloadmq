@@ -6,7 +6,7 @@ import logging
 import os
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -53,6 +53,14 @@ class Settings(BaseModel):
     # Kokoro TTS (OpenAI-compatible speech API)
     kokoro_api_url: str = "https://localhost:8443/v1/audio/speech"
     kokoro_api_key: str = ""
+
+    # Native Fish Audio S2 Pro runtime for Windows, installed on demand.
+    fishaudios2_license_accepted: bool = False
+    fishaudios2_backend: Literal["cuda", "vulkan", "cpu"] = "cuda"
+    fishaudios2_quantization: Literal["q8_0", "q6_k", "q4_k_m"] = "q8_0"
+    fishaudios2_device: int = Field(default=0, ge=0, le=255)
+    fishaudios2_gpu_layers: int = Field(default=0, ge=0, le=36)
+    fishaudios2_codec_cpu: bool = False
 
     # Apple SHARP runtime behind world.sharp — installed on demand (omq sharp
     # install / GUI), never with the agent. Blank dirs = ~/.offload-agent/sharp/{venv,models}.
@@ -122,6 +130,8 @@ class Settings(BaseModel):
         "ollama_base_url",
         "kokoro_api_url",
         "kokoro_api_key",
+        "fishaudios2_backend",
+        "fishaudios2_quantization",
         "sharp_venv_dir",
         "sharp_models_dir",
         "sharp_torch_index",
@@ -165,7 +175,7 @@ def load_settings(path: Path = SETTINGS_FILE) -> Settings:
     if not path.exists():
         return Settings()
     try:
-        return Settings.model_validate(json.loads(path.read_text()))
+        return Settings.model_validate(json.loads(path.read_text(encoding="utf-8")))
     except (json.JSONDecodeError, ValueError, OSError) as exc:
         # This is called before the orchestrator's own log buffer/error pool
         # exist, so stderr via logging is the only trace an operator gets that
@@ -176,7 +186,7 @@ def load_settings(path: Path = SETTINGS_FILE) -> Settings:
         bak_path = _backup_path(path)
         if bak_path.exists():
             try:
-                recovered = Settings.model_validate(json.loads(bak_path.read_text()))
+                recovered = Settings.model_validate(json.loads(bak_path.read_text(encoding="utf-8")))
                 logger.error("Recovered settings from backup %s", bak_path)
                 return recovered
             except (json.JSONDecodeError, ValueError, OSError) as bak_exc:

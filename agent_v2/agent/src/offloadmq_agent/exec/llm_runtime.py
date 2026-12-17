@@ -171,6 +171,8 @@ def run_process(
     tick: Callable[[], None],
     output: dict[str, Any],
     prefix: str = "",
+    *,
+    hide_window: bool = False,
 ) -> int:
     # Files avoid pipe deadlocks and unbounded in-memory communicate buffers.
     with (
@@ -191,7 +193,10 @@ def run_process(
                 stdout=out,
                 stderr=err,
                 start_new_session=job is None,
-                creationflags=0x00000004 if job is not None else 0,  # CREATE_SUSPENDED
+                creationflags=(
+                    0x00000004  # CREATE_SUSPENDED
+                    | (getattr(subprocess, "CREATE_NO_WINDOW", 0) if hide_window else 0)
+                ) if job is not None else 0,
             )
         except BaseException:
             if job is not None:

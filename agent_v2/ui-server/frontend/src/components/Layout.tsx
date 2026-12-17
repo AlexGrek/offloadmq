@@ -36,6 +36,7 @@ const NAV = [
   { to: "/comfy", label: "ComfyUI", icon: Image },
   { to: "/ollama", label: "Ollama", icon: Bot },
   { to: "/kokoro", label: "Kokoro", icon: Mic },
+  { to: "/fishaudios2", label: "Fish Audio S2", icon: Mic, windowsOnly: true },
   { to: "/sharp", label: "3D Worlds", icon: Box },
   { to: "/pano360", label: "360° Worlds", icon: Globe },
   { to: "/mirror", label: "WorldMirror", icon: FlaskConical },
@@ -129,7 +130,8 @@ export function Layout() {
         )}
       >
         <nav className="flex flex-col gap-0.5 p-3 h-full overflow-y-auto">
-          {NAV.map(({ to, label: lbl, icon: Icon, end }) => (
+          {NAV.filter(item => !item.windowsOnly || status?.sysinfo?.os === "Windows")
+            .map(({ to, label: lbl, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
