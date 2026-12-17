@@ -8,6 +8,23 @@ export interface TtsCapability {
   last_available_at: string
 }
 
+export const FISH_AUDIO_CAPABILITY = 'tts.fishaudios2'
+
+export interface FishAudioOptions {
+  max_tokens?: number
+  min_tokens_before_end?: number
+  temperature?: number
+  top_p?: number
+  top_k?: number
+  threads?: number
+  codec_context_frames?: number
+  stream_decode_stride?: number
+  stream_file?: boolean
+  trim_silence?: boolean
+  normalize?: boolean
+  dynamic_normalize?: boolean
+}
+
 export interface TtsJob {
   job_id: string
   status: string
@@ -15,6 +32,8 @@ export interface TtsJob {
   capability: string
   voice: string
   model: string
+  fishaudios2?: FishAudioOptions | null
+  reference_text?: string | null
   audio_content_type: string | null
   audio_size_bytes: number | null
   stage: string | null
@@ -29,6 +48,9 @@ export interface StartTtsJobRequest {
   capability: string
   voice: string
   text: string
+  fishaudios2?: FishAudioOptions
+  reference_text?: string
+  reference_job_id?: string
 }
 
 export interface StartTtsJobResponse {
@@ -49,7 +71,14 @@ export function listTtsCapabilities(token: string): Promise<{ capabilities: TtsC
 export function startTtsJob(
   token: string,
   payload: StartTtsJobRequest,
+  reference?: File,
 ): Promise<StartTtsJobResponse> {
+  if (reference) {
+    const body = new FormData()
+    body.set('request', JSON.stringify(payload))
+    body.set('reference_audio', reference)
+    return request('/api/tts/jobs', token, { method: 'POST', body })
+  }
   return request('/api/tts/jobs', token, {
     method: 'POST',
     body: JSON.stringify(payload),

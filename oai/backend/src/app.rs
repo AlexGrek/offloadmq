@@ -345,7 +345,10 @@ pub fn create_app(state: Arc<AppState>, static_dir: &str) -> Router {
             get(routes::langgraph::get_artifact),
         )
         .route("/api/tts/capabilities", get(routes::tts::list_capabilities))
-        .route("/api/tts/jobs", post(routes::tts::start_job))
+        .route(
+            "/api/tts/jobs",
+            post(routes::tts::start_job).layer(DefaultBodyLimit::max(routes::tts::START_JOB_BODY_LIMIT)),
+        )
         .route("/api/tts/jobs", get(routes::tts::list_jobs))
         .route(
             "/api/tts/jobs/{id}",

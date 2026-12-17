@@ -45,13 +45,13 @@ The capability listing endpoint exposes voices via the `voices` field on each
 
 ## Backend
 
-- **Migration**: `m20260522_000017_create_tts_jobs`
+- **Migrations**: `m20260522_000017_create_tts_jobs`, `m20261217_000051_tts_fish_audio`
 - **Entity**: [db/entities/tts_jobs.rs](../backend/src/db/entities/tts_jobs.rs)
 - **DB**: [db/tts.rs](../backend/src/db/tts.rs)
 - **Service**: [services/tts.rs](../backend/src/services/tts.rs)
 - **Worker**: [jobs/tts_worker.rs](../backend/src/jobs/tts_worker.rs)
 - **Routes**: [routes/tts.rs](../backend/src/routes/tts.rs)
-- **OffloadClient method**: `submit_tts_task(capability, model, voice, text)` in
+- **OffloadClient method**: `submit_tts_task(capability, payload, reference_bucket)` in
   [offload/mod.rs](../backend/src/offload/mod.rs).
 
 ### REST surface
@@ -61,14 +61,56 @@ All routes require a JWT (`Authorization: Bearer …` or `?token=`).
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET    | `/api/tts/capabilities` | List online `tts.*` models with voice arrays |
-| POST   | `/api/tts/jobs` | Submit `{ capability, voice, text }` → job_id |
+| POST   | `/api/tts/jobs` | Submit JSON or multipart → job_id |
 | GET    | `/api/tts/jobs` | List the user's most recent 100 jobs |
 | GET    | `/api/tts/jobs/{id}` | Get one job |
 | POST   | `/api/tts/jobs/{id}/poll` | Force a reconcile pass against OffloadMQ |
 | POST   | `/api/tts/jobs/{id}/cancel` | Cancel the in-flight task |
 | POST   | `/api/tts/jobs/{id}/retry` | Re-submit a failed/canceled job |
-| DELETE | `/api/tts/jobs/{id}` | Delete job + stored audio blob |
+| DELETE | `/api/tts/jobs/{id}` | Delete the job, generated audio, and its stored reference clip |
 | GET    | `/api/tts/jobs/{id}/audio` | Stream the synthesized audio bytes |
+
+### Fish Audio S2 Pro
+
+Select `fishaudios2` on the Text-to-Speech page to see the generation settings
+and reference upload. For JSON, use the standard text and model fields and
+include a `fishaudios2` object for optional overrides.
+
+```json
+{
+  "capability": "tts.fishaudios2",
+  "voice": "default",
+  "text": "[whisper] Can you hear me?",
+  "fishaudios2": {
+    "max_tokens": 256,
+    "temperature": 0.65,
+    "top_p": 0.85,
+    "trim_silence": true
+  }
+}
+```
+
+The [Fish Audio task contract](../../docs/fishaudios2-api.md#generation-options)
+lists the fields, ranges and defaults. OAI forwards overrides as flat task
+payload fields. Update the Windows agent to a build that supports these fields
+before using the controls.
+
+To clone a voice, send `multipart/form-data` with the same JSON as the
+`request` field and one WAV or MP3 file as `reference_audio` (up to 16 MiB).
+Include `reference_text` in the JSON and omit `voice` or use `"default"`.
+
+```sh
+curl -H "Authorization: Bearer $OAI_TOKEN" \
+  -F 'request={"capability":"tts.fishaudios2","text":"[whisper] Here is the new line.","reference_text":"Transcript of the recorded clip."}' \
+  -F 'reference_audio=@speaker.wav' \
+  "$OAI_URL/api/tts/jobs"
+```
+
+To reuse a clip, submit JSON with `reference_job_id` set to one of your jobs
+that has a clip, along with the transcript you want to use. No re-upload is
+needed. Job detail returns the options as `fishaudios2` and the transcript as
+`reference_text`. Edit and Retry reuse the saved inputs. Each new job owns a
+copy of its reference clip, so deleting the original job does not affect it.
 
 ### Storage path
 

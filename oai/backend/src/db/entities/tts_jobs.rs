@@ -1,6 +1,8 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::{db::tts::ReferenceAudio, offload::tts::FishAudioOptions};
+
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "tts_jobs")]
 pub struct Model {
@@ -14,6 +16,9 @@ pub struct Model {
     pub capability: String,
     pub voice: String,
     pub model: String,
+    pub fishaudios2: Option<FishAudioOptions>,
+    pub reference: Option<ReferenceAudio>,
+    pub bucket_uid: Option<String>,
     pub offload_cap: Option<String>,
     pub offload_task_id: Option<String>,
     pub audio_storage_path: Option<String>,

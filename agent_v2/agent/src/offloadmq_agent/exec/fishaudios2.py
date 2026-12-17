@@ -32,6 +32,52 @@ MAX_REFERENCE_BYTES = 16 * 1024 * 1024
 MAX_WAV_BYTES = 12 * 1024 * 1024
 
 
+def generation_args(payload: dict[str, Any]) -> list[str]:
+    args: list[str] = []
+    max_tokens = payload.get("max_tokens")
+    if max_tokens is None:
+        max_tokens = 1024
+    for field, value, low, high in (
+        ("max_tokens", max_tokens, 1, 1024),
+        ("min_tokens_before_end", payload.get("min_tokens_before_end"), 0, max_tokens),
+        ("top_k", payload.get("top_k"), 0, 2**31 - 1),
+        ("threads", payload.get("threads"), 0, 256),
+        ("codec_context_frames", payload.get("codec_context_frames"), 0, 1024),
+        ("stream_decode_stride", payload.get("stream_decode_stride"), 0, 1024),
+    ):
+        if value is None:
+            continue
+        if type(value) is not int or not low <= value <= high:
+            raise ValueError(f"{field} must be an integer between {low} and {high}")
+        args.extend(("--" + field.replace("_", "-"), str(value)))
+        if field == "codec_context_frames":
+            # The pinned Windows CLI evaluates argv[++i] twice inside the max macro.
+            # Repeat the number so it is applied and the next flag stays intact.
+            args.append(str(value))
+
+    for field, high in (("temperature", 10), ("top_p", 1)):
+        value = payload.get(field)
+        if value is None:
+            continue
+        if type(value) not in (int, float) or not 0 <= value <= high:
+            raise ValueError(f"{field} must be a number between 0 and {high}")
+        args.extend(("--" + field.replace("_", "-"), str(value)))
+
+    for field in ("trim_silence", "normalize", "dynamic_normalize", "stream_file"):
+        value = payload.get(field)
+        if value is None:
+            continue
+        if type(value) is not bool:
+            raise ValueError(f"{field} must be a boolean")
+        if value:
+            args.append("--" + field.replace("_", "-"))
+    if payload.get("stream_file") and any(
+        payload.get(field) for field in ("trim_silence", "normalize", "dynamic_normalize")
+    ):
+        raise ValueError("stream_file cannot be combined with trimming or normalization")
+    return args
+
+
 def finalized_wav(path: Path) -> bytes:
     """Convert the pinned CLI's float32 WAV to mono PCM16 for browser playback."""
     if path.stat().st_size > MAX_WAV_BYTES:
@@ -83,17 +129,17 @@ def finalized_wav(path: Path) -> bytes:
 
 def synthesize(
     config: rt.Config, exe: Path, model: Path, tokenizer: Path, work: Path,
-    text: str, max_tokens: int, tick: Callable[[], None],
+    text: str, args: list[str], tick: Callable[[], None],
     voice_args: list[str] | None = None,
 ) -> bytes:
-    args = [
+    command = [
         str(exe), "--model", os.path.relpath(model, work),
         "--tokenizer", os.path.relpath(tokenizer, work),
-        *config.args(), "--text", text, "--max-tokens", str(max_tokens),
-        "--output", "speech.wav", *(voice_args or []),
+        *config.args(), "--text", text, "--output", "speech.wav",
+        *args, *(voice_args or []),
     ]
     log: dict[str, Any] = {}
-    code = run_process(args, work, rt.process_env(config), b"", tick, log, hide_window=True)
+    code = run_process(command, work, rt.process_env(config), b"", tick, log, hide_window=True)
     stderr = str(log.get("stderr", ""))
     if "running without reference audio" in stderr.casefold():
         raise ValueError("Fish Audio could not decode or encode the reference audio")
@@ -159,9 +205,7 @@ def execute_fishaudios2(
         if not isinstance(payload, dict):
             raise ValueError("Fish Audio payload must be an object or a string")
         text = _text(payload.get("input"), "input", 6000)
-        max_tokens = payload.get("max_tokens", 1024)
-        if type(max_tokens) is not int or not 1 <= max_tokens <= 1024:
-            raise ValueError("max_tokens must be an integer between 1 and 1024")
+        args = generation_args(payload)
         settings = load_agent_settings()
         state = rt.status(settings)
         if not state["ready"]:
@@ -176,7 +220,7 @@ def execute_fishaudios2(
             work = Path(tmp)
             audio = synthesize(
                 config, config.executable, rt.asset_path(model), rt.asset_path(tokenizer),
-                work, text, max_tokens, tick, _voice_args(payload, data, work),
+                work, text, args, tick, _voice_args(payload, data, work),
             )
             tick()
         report = make_success_report(task_id, capability, {

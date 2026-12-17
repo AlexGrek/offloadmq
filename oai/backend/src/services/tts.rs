@@ -9,12 +9,12 @@ use base64::Engine;
 use serde::Serialize;
 
 use crate::{
-    db::{
-        entities::tts_jobs::Entity as TtsJobEntity,
-        generation_parameters, offload_jobs, tts,
+    db::{entities::tts_jobs::Entity as TtsJobEntity, generation_parameters, offload_jobs, tts},
+    error::{AppError, ResultExt},
+    offload::{
+        task_status::NormalizedPoll,
+        tts::{FISH_AUDIO_CAPABILITY, FishAudioOptions, ReferencePrompt, TtsPayload},
     },
-    error::AppError,
-    offload::task_status::NormalizedPoll,
     services::{
         offload_factory,
         offload_job::{self, CancelOutcome, JobReconciler},
@@ -36,6 +36,16 @@ pub struct StartJobParams {
     pub capability: String,
     pub voice: String,
     pub text: String,
+    pub fishaudios2: Option<FishAudioOptions>,
+    pub reference_text: Option<String>,
+    pub reference: Option<ReferenceInput>,
+}
+
+pub const MAX_REFERENCE_BYTES: usize = 16 * 1024 * 1024;
+
+pub enum ReferenceInput {
+    Upload(Vec<u8>),
+    Job(i64),
 }
 
 pub struct JobDetail {
@@ -130,7 +140,7 @@ pub async fn start_job(
     user_id: i64,
     req: StartJobParams,
 ) -> Result<i64, AppError> {
-    storage::operator(state)?;
+    let op = storage::operator(state)?;
 
     let text = req.text.trim();
     if text.is_empty() {
@@ -140,9 +150,15 @@ pub async fn start_job(
         return Err(AppError::BadRequest("capability is required".into()));
     }
     if !req.capability.starts_with("tts.") {
-        return Err(AppError::BadRequest("capability must start with `tts.`".into()));
+        return Err(AppError::BadRequest(
+            "capability must start with `tts.`".into(),
+        ));
     }
-    let voice = req.voice.trim();
+    let fish_audio = req.capability == FISH_AUDIO_CAPABILITY;
+    let voice = match req.voice.trim() {
+        "" if fish_audio => "default",
+        voice => voice,
+    };
     if voice.is_empty() {
         return Err(AppError::BadRequest("voice is required".into()));
     }
@@ -150,9 +166,57 @@ pub async fn start_job(
     if model.is_empty() {
         return Err(AppError::BadRequest("invalid tts capability".into()));
     }
+    if !fish_audio
+        && (req.fishaudios2.is_some() || req.reference.is_some() || req.reference_text.is_some())
+    {
+        return Err(AppError::BadRequest(
+            "Fish Audio options require tts.fishaudios2".into(),
+        ));
+    }
+    if fish_audio && (text.contains('\0') || text.chars().count() > 6000) {
+        return Err(AppError::BadRequest(
+            "Fish Audio text must be at most 6000 characters without NUL".into(),
+        ));
+    }
+    if let Some(options) = &req.fishaudios2 {
+        options.validate()?;
+    }
 
+    let reference = match (req.reference, req.reference_text) {
+        (None, None) => None,
+        (Some(input), Some(transcript)) if voice == "default" => {
+            let transcript = transcript.trim();
+            if transcript.is_empty() || transcript.contains('\0') || transcript.chars().count() > 2000 {
+                return Err(AppError::BadRequest(
+                    "reference_text must contain 1–2000 characters without NUL".into(),
+                ));
+            }
+            let bytes = match input {
+                ReferenceInput::Upload(bytes) => bytes,
+                ReferenceInput::Job(id) => {
+                    let source = offload_jobs::get_job::<TtsJobEntity>(&state.db, id, user_id)
+                        .await?
+                        .ok_or(AppError::NotFound)?;
+                    let reference = source.reference.ok_or(AppError::NotFound)?;
+                    storage::read(op, &reference_path(user_id, id, reference.format)).await?
+                }
+            };
+            let format = reference_format(&bytes)?;
+            Some((tts::ReferenceAudio { format, text: transcript.to_owned() }, bytes))
+        }
+        _ => return Err(AppError::BadRequest(
+            "Voice cloning requires both a reference clip and transcript and uses the default voice".into(),
+        )),
+    };
+    let client = offload_factory::chat_client(state).await?;
     let job_id = state.next_id();
-    tts::create_job(
+    let reference_path = reference
+        .as_ref()
+        .map(|(meta, _)| reference_path(user_id, job_id, meta.format));
+    if let (Some((_, bytes)), Some(path)) = (&reference, &reference_path) {
+        storage::write(op, path, bytes.clone()).await?;
+    }
+    let job = tts::create_job(
         &state.db,
         tts::NewJobInput {
             id: job_id,
@@ -161,24 +225,106 @@ pub async fn start_job(
             capability: &req.capability,
             voice,
             model: &model,
+            fishaudios2: req.fishaudios2,
+            reference: reference.as_ref().map(|(meta, _)| meta.clone()),
         },
     )
-    .await?;
+    .await;
+    let job = match job {
+        Ok(job) => job,
+        Err(error) => {
+            if let Some(path) = &reference_path {
+                storage::delete(op, path)
+                    .await
+                    .log_warn("remove unlinked TTS reference");
+            }
+            return Err(error);
+        }
+    };
 
-    let client = offload_factory::chat_client(state).await?;
-    let task_id = client.submit_tts_task(&req.capability, &model, voice, text).await?;
+    let mut bucket = None;
+    let result = async {
+        if let Some((meta, bytes)) = reference {
+            let storage_client = client.bucket_client();
+            let uid = storage_client.create_bucket(true).await?.bucket_uid;
+            let uid = bucket.insert(uid);
+            storage_client
+                .upload_bucket_file(
+                    uid,
+                    bytes,
+                    meta.format.filename(),
+                    meta.format.content_type(),
+                )
+                .await?;
+        }
+        let payload = TtsPayload {
+            model: &model,
+            voice,
+            input: text,
+            fishaudios2: job.fishaudios2.as_ref(),
+            reference: job.reference.as_ref().map(|meta| ReferencePrompt {
+                reference_audio: meta.format.filename(),
+                reference_text: &meta.text,
+            }),
+        };
+        let task_id = client
+            .submit_tts_task(&req.capability, payload, bucket.as_deref())
+            .await?;
+        if let Err(error) = offload_jobs::set_offload_task::<TtsJobEntity>(
+            &state.db,
+            job_id,
+            &task_id.cap,
+            &task_id.id,
+            bucket.as_deref(),
+        )
+        .await
+        {
+            client
+                .cancel_task(&task_id)
+                .await
+                .log_warn("cancel unlinked TTS task");
+            return Err(error);
+        }
+        state.watch.track(&task_id.cap, &task_id.id).await;
+        Ok(job_id)
+    }
+    .await;
+    if let Err(error) = &result {
+        if let Some(uid) = &bucket {
+            client
+                .delete_bucket(uid)
+                .await
+                .log_warn("remove TTS submission bucket");
+        }
+        fail(state, job_id, &error.to_string())
+            .await
+            .log_warn("mark TTS submission failed");
+    }
+    result
+}
 
-    offload_jobs::set_offload_task::<TtsJobEntity>(
-        &state.db,
-        job_id,
-        &task_id.cap,
-        &task_id.id,
-        None,
+fn reference_format(bytes: &[u8]) -> Result<tts::ReferenceFormat, AppError> {
+    if bytes.len() > MAX_REFERENCE_BYTES {
+        return Err(AppError::BadRequest(
+            "reference_audio must be at most 16 MiB".into(),
+        ));
+    }
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
+        return Ok(tts::ReferenceFormat::Wav);
+    }
+    if bytes.starts_with(b"ID3") || matches!(bytes, [0xff, next, ..] if next & 0xe0 == 0xe0) {
+        return Ok(tts::ReferenceFormat::Mp3);
+    }
+    Err(AppError::BadRequest(
+        "reference_audio must be a WAV or MP3 file".into(),
+    ))
+}
+
+fn reference_path(user_id: i64, job_id: i64, format: tts::ReferenceFormat) -> String {
+    format!(
+        "users/{user_id}/tts/references/{job_id}/{}",
+        format.filename()
     )
-    .await?;
-    state.watch.track(&task_id.cap, &task_id.id).await;
-
-    Ok(job_id)
 }
 
 pub async fn retry_job(state: &AppState, user_id: i64, job_id: i64) -> Result<i64, AppError> {
@@ -195,9 +341,12 @@ pub async fn retry_job(state: &AppState, user_id: i64, job_id: i64) -> Result<i6
         state,
         user_id,
         StartJobParams {
-            capability: job.capability.clone(),
-            voice: job.voice.clone(),
-            text: job.text.clone(),
+            capability: job.capability,
+            voice: job.voice,
+            text: job.text,
+            fishaudios2: job.fishaudios2,
+            reference: job.reference.as_ref().map(|_| ReferenceInput::Job(job.id)),
+            reference_text: job.reference.map(|reference| reference.text),
         },
     )
     .await
@@ -218,6 +367,10 @@ pub async fn delete_job(state: &AppState, user_id: i64, job_id: i64) -> Result<(
     if let Some(path) = job.audio_storage_path.as_deref() {
         let op = storage::operator(state)?;
         storage::delete(op, path).await?;
+    }
+    if let Some(reference) = job.reference {
+        let op = storage::operator(state)?;
+        storage::delete(op, &reference_path(user_id, job_id, reference.format)).await?;
     }
     offload_jobs::delete_job::<TtsJobEntity>(&state.db, job_id, user_id).await
 }
@@ -289,6 +442,7 @@ async fn record_tts_generation_parameters(
         "capability": job.capability,
         "model": job.model,
         "voice": job.voice,
+        "fishaudios2": job.fishaudios2,
         "content_type": content_type,
         "created_at": job.created_at.to_rfc3339(),
     });

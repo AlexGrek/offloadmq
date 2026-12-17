@@ -166,7 +166,11 @@ def test_task_with_reference_uses_existing_tts_result_contract(runtime, monkeypa
             "data": {
                 "file_bucket": ["reference-bucket"],
                 "payload": {"input": "[whisper] Чуєш мене?", "voice": "default",
-                            "reference_audio": "Speaker.wav", "reference_text": "Speaker's transcript"},
+                            "reference_audio": "Speaker.wav", "reference_text": "Speaker's transcript",
+                            "max_tokens": 96, "min_tokens_before_end": 8, "top_p": 0.75, "top_k": 0,
+                            "temperature": 0, "threads": 4, "codec_context_frames": 48,
+                            "stream_decode_stride": 12, "trim_silence": True, "normalize": True,
+                            "dynamic_normalize": True},
             },
         },
     )
@@ -179,8 +183,38 @@ def test_task_with_reference_uses_existing_tts_result_contract(runtime, monkeypa
     with wave.open(io.BytesIO(base64.b64decode(result.output["audio_data_base64"]))) as wav:
         assert (wav.getnchannels(), wav.getsampwidth(), wav.getframerate(), wav.getnframes()) == (1, 2, 44100, 4)
     assert "[whisper] Чуєш мене?" in runtime[3][-1]
-    assert "--prompt-audio" in runtime[3][-1]
+    args = runtime[3][-1]
+    for flag, value in {
+        "--max-tokens": "96", "--min-tokens-before-end": "8", "--temperature": "0",
+        "--top-p": "0.75", "--top-k": "0", "--threads": "4", "--codec-context-frames": "48",
+        "--stream-decode-stride": "12", "--prompt-audio": "reference.wav",
+        "--prompt-text": "Speaker's transcript",
+    }.items():
+        assert args[args.index(flag) + 1] == value
+    assert args[args.index("--codec-context-frames") + 1:][:3] == [
+        "48", "48", "--stream-decode-stride",
+    ]
+    assert {"--trim-silence", "--normalize", "--dynamic-normalize"}.issubset(args)
     assert staged and not staged[0].exists()
+
+
+@pytest.mark.parametrize("payload, message", [
+    ({"max_tokens": 16, "min_tokens_before_end": 20}, "min_tokens_before_end"),
+    ({"max_tokens": "invalid", "min_tokens_before_end": 8}, "max_tokens"),
+    ({"temperature": True}, "temperature"),
+    ({"top_p": float("nan")}, "top_p"),
+    ({"stream_file": True, "normalize": True}, "stream_file"),
+    ({"trim_silence": "true"}, "trim_silence"),
+])
+def test_invalid_generation_options_are_rejected_before_launch(payload, message):
+    with pytest.raises(ValueError, match=message):
+        speech.generation_args(payload)
+
+
+def test_incremental_decode_uses_native_stream_file_flag():
+    assert speech.generation_args({"stream_file": True, "normalize": False}) == [
+        "--max-tokens", "1024", "--stream-file",
+    ]
 
 
 def test_windows_gate_prevents_install_and_capability(monkeypatch):

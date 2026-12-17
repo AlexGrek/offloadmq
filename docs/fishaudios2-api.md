@@ -2,7 +2,8 @@
 
 `tts.fishaudios2` runs the native s2.cpp engine on the Windows x64 agent.
 It produces a mono 44.1 kHz WAV and returns it through the existing OffloadMQ
-TTS result contract. OAI can pick it from its existing TTS model list.
+TTS result contract. Select it in OAI Text-to-Speech to use its generation
+controls and clone from a reference clip.
 
 ## Install on Windows
 
@@ -62,13 +63,17 @@ Submit a regular OffloadMQ task with capability `tts.fishaudios2`.
   "payload": {
     "model": "fishaudios2",
     "voice": "default",
-    "input": "[whisper] Can you hear me? [nervous laughter] This wasn't supposed to happen. [angry] Turn it off. NOW!"
+    "input": "[whisper] Can you hear me? [nervous laughter] This wasn't supposed to happen. [angry] Turn it off. NOW!",
+    "temperature": 0.65,
+    "top_p": 0.85,
+    "max_tokens": 512,
+    "trim_silence": true
   }
 }
 ```
 
-`input` accepts Unicode text and passes bracketed delivery cues directly to the
-model. A string payload is also accepted. `model` is the client-facing ID.
+`input` accepts up to 6,000 Unicode characters and passes bracketed delivery cues
+directly to the model. A string payload is also accepted. `model` is the client-facing ID.
 The agent settings choose the local GGUF. `voice` defaults to `default`, which
 lets the model choose its own timbre. For a reusable voice, place a compatible
 `.s2voice` profile in the runtime's `voices` directory. Use a lowercase ID made
@@ -81,11 +86,36 @@ that bucket as `file_bucket` using the standard task API, and pass the staged
 relative filename as `payload.reference_audio` and its transcript as
 `payload.reference_text`. Keep `voice` omitted or set to `default`. Use a clean,
 short recording from a speaker you have permission to clone. The maximum
-reference file size is 16 MiB. OAI's existing TTS form can send saved voice IDs.
-Submit per-task references through the OffloadMQ task API.
+reference file size is 16 MiB. The transcript can contain up to 2,000 Unicode
+characters. OAI stages the clip in an input bucket when you use **Clone from a
+reference clip**. See the [OAI TTS API](../oai/docs/tts.md#fish-audio-s2-pro).
 
-An optional `max_tokens` (1–1024, default 1024) caps the number of generated
-audio tokens. Split long scripts into short sections for complete delivery.
+### Generation options
+
+These optional fields go directly inside the OffloadMQ `payload`. Omitted or
+null fields use the runtime defaults.
+
+| Field | Range or type | Default | Effect |
+| --- | --- | --- | --- |
+| `max_tokens` | Integer 1–1024 | 1024 | Cap on generated audio tokens |
+| `min_tokens_before_end` | Integer 0–`max_tokens` | 0 | Suppress the stop token until this many audio tokens |
+| `temperature` | Number 0–10 | 0.8 | Sampling temperature. Zero uses greedy sampling |
+| `top_p` | Number 0–1 | 0.8 | Nucleus sampling threshold |
+| `top_k` | Integer 0–2147483647 | 30 | Limit sampling candidates. Zero disables the top-k limit |
+| `threads` | Integer 0–256 | 0 | CPU threads. Zero selects automatically |
+| `codec_context_frames` | Integer 0–1024 | Auto | History included in each codec decode. Lower values can reduce memory use |
+| `stream_decode_stride` | Integer 0–1024 | 0 | Codec decode cadence in frames. Zero selects 16 for file synthesis |
+| `stream_file` | Boolean | false | Decode incrementally into the WAV. The task returns the finalized file |
+| `trim_silence` | Boolean | false | Trim trailing silence |
+| `normalize` | Boolean | false | Peak-normalize the WAV |
+| `dynamic_normalize` | Boolean | false | Apply dynamic loudness normalization |
+
+`stream_file` requires all three post-processing switches to be off. Split long
+scripts into shorter sections for complete delivery. The Windows agent's
+installed backend, codec placement, GGUF, GPU index and layer count apply to
+all tasks on that agent. The flags come from the
+[pinned native synthesis CLI](https://github.com/rodrigomatta/s2.cpp/blob/2c33261938da1a41d713768b1b391b4d368d7d2c/README.md#all-options).
+
 A successful result has `content_type: "audio/wav"` and
 `audio_data_base64` containing the finalized PCM16 WAV. The agent terminates
 the native process when the job is cancelled or its `runtimeSecs` expires.

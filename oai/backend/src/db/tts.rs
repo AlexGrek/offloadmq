@@ -2,7 +2,8 @@
 //! [`crate::db::offload_jobs`]; only TTS-specific writes (`create_job`,
 //! `set_audio`) and the framework trait impls live here.
 
-use sea_orm::{ActiveModelTrait, ActiveValue, DatabaseConnection};
+use sea_orm::{ActiveModelTrait, ActiveValue, DatabaseConnection, FromJsonQueryResult};
+use serde::{Deserialize, Serialize};
 
 use crate::{
     db::{
@@ -10,9 +11,38 @@ use crate::{
         offload_jobs::{OffloadJobEntity, OffloadJobModel},
     },
     error::AppError,
+    offload::tts::FishAudioOptions,
 };
 
 pub type TtsJob = tts_jobs::Model;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ReferenceFormat {
+    Wav,
+    Mp3,
+}
+
+impl ReferenceFormat {
+    pub fn filename(self) -> &'static str {
+        match self {
+            Self::Wav => "reference.wav",
+            Self::Mp3 => "reference.mp3",
+        }
+    }
+
+    pub fn content_type(self) -> &'static str {
+        match self {
+            Self::Wav => "audio/wav",
+            Self::Mp3 => "audio/mpeg",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, FromJsonQueryResult)]
+pub struct ReferenceAudio {
+    pub format: ReferenceFormat,
+    pub text: String,
+}
 
 impl OffloadJobModel for tts_jobs::Model {
     fn id(&self) -> i64 {
@@ -26,6 +56,9 @@ impl OffloadJobModel for tts_jobs::Model {
     }
     fn offload_task_id(&self) -> Option<&str> {
         self.offload_task_id.as_deref()
+    }
+    fn bucket_uid(&self) -> Option<&str> {
+        self.bucket_uid.as_deref()
     }
 }
 
@@ -57,6 +90,9 @@ impl OffloadJobEntity for TtsJobEntity {
     fn col_offload_task_id() -> Self::Column {
         tts_jobs::Column::OffloadTaskId
     }
+    fn col_bucket() -> Option<Self::Column> {
+        Some(tts_jobs::Column::BucketUid)
+    }
 }
 
 pub struct NewJobInput<'a> {
@@ -66,6 +102,8 @@ pub struct NewJobInput<'a> {
     pub capability: &'a str,
     pub voice: &'a str,
     pub model: &'a str,
+    pub fishaudios2: Option<FishAudioOptions>,
+    pub reference: Option<ReferenceAudio>,
 }
 
 pub async fn create_job(
@@ -83,6 +121,9 @@ pub async fn create_job(
         capability: ActiveValue::Set(input.capability.to_string()),
         voice: ActiveValue::Set(input.voice.to_string()),
         model: ActiveValue::Set(input.model.to_string()),
+        fishaudios2: ActiveValue::Set(input.fishaudios2),
+        reference: ActiveValue::Set(input.reference),
+        bucket_uid: ActiveValue::Set(None),
         offload_cap: ActiveValue::Set(None),
         offload_task_id: ActiveValue::Set(None),
         audio_storage_path: ActiveValue::Set(None),

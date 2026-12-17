@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, State},
-    http::{HeaderValue, StatusCode},
-    response::IntoResponse,
     Json,
+    extract::{FromRequest, Multipart, Path, Request, State},
+    http::{HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +12,8 @@ use crate::{
     db::tts,
     error::AppError,
     middleware::AuthenticatedUser,
-    routes::job_common::{parse_id, CancelJobResponse, StartJobResponse},
+    offload::tts::FishAudioOptions,
+    routes::job_common::{CancelJobResponse, StartJobResponse, parse_id},
     services::tts as service,
     state::AppState,
 };
@@ -33,15 +34,55 @@ pub async fn list_capabilities(
 #[derive(Deserialize)]
 pub struct StartJobRequest {
     pub capability: String,
+    #[serde(default)]
     pub voice: String,
     pub text: String,
+    pub fishaudios2: Option<FishAudioOptions>,
+    pub reference_text: Option<String>,
+    pub reference_job_id: Option<String>,
 }
+
+pub const START_JOB_BODY_LIMIT: usize = service::MAX_REFERENCE_BYTES + 64 * 1024;
 
 pub async fn start_job(
     State(state): State<Arc<AppState>>,
     AuthenticatedUser(user_id): AuthenticatedUser,
-    Json(req): Json<StartJobRequest>,
-) -> Result<impl IntoResponse, AppError> {
+    request: Request,
+) -> Result<impl IntoResponse, Response> {
+    let is_multipart = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(';')
+                .next()
+                .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("multipart/form-data"))
+        });
+    let (req, upload) = if is_multipart {
+        let multipart = Multipart::from_request(request, &state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        multipart_job(multipart).await?
+    } else {
+        let Json(req) = Json::<StartJobRequest>::from_request(request, &state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        (req, None)
+    };
+    let reference = match (upload, req.reference_job_id.as_deref()) {
+        (Some(_), Some(_)) => {
+            return Err(
+                AppError::BadRequest("Choose an uploaded clip or a reference job".into())
+                    .into_response(),
+            );
+        }
+        (Some(bytes), None) => Some(service::ReferenceInput::Upload(bytes)),
+        (None, Some(id)) => Some(service::ReferenceInput::Job(
+            parse_id(id, "reference_job_id").map_err(IntoResponse::into_response)?,
+        )),
+        (None, None) => None,
+    };
     let job_id = service::start_job(
         &state,
         user_id,
@@ -49,10 +90,52 @@ pub async fn start_job(
             capability: req.capability,
             voice: req.voice,
             text: req.text,
+            fishaudios2: req.fishaudios2,
+            reference_text: req.reference_text,
+            reference,
         },
     )
-    .await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(job_id))))
+    .await
+    .map_err(IntoResponse::into_response)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(job_id)),
+    ))
+}
+
+async fn multipart_job(
+    mut multipart: Multipart,
+) -> Result<(StartJobRequest, Option<Vec<u8>>), Response> {
+    let mut request = None;
+    let mut upload = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(IntoResponse::into_response)?
+    {
+        match field.name() {
+            Some("request") if request.is_none() => {
+                let bytes = field.bytes().await.map_err(IntoResponse::into_response)?;
+                request = Some(serde_json::from_slice(&bytes).map_err(|e| {
+                    AppError::BadRequest(format!("Invalid TTS request: {e}")).into_response()
+                })?);
+            }
+            Some("reference_audio") if upload.is_none() => {
+                let bytes = field.bytes().await.map_err(IntoResponse::into_response)?;
+                upload = Some(bytes.to_vec());
+            }
+            _ => {
+                return Err(AppError::BadRequest(
+                    "Unexpected or duplicate TTS multipart field".into(),
+                )
+                .into_response());
+            }
+        }
+    }
+    let request = request.ok_or_else(|| {
+        AppError::BadRequest("The request form field is required".into()).into_response()
+    })?;
+    Ok((request, upload))
 }
 
 #[derive(Serialize)]
@@ -63,6 +146,8 @@ pub struct JobDetailsResponse {
     pub capability: String,
     pub voice: String,
     pub model: String,
+    pub fishaudios2: Option<FishAudioOptions>,
+    pub reference_text: Option<String>,
     pub audio_content_type: Option<String>,
     pub audio_size_bytes: Option<i64>,
     pub stage: Option<String>,
@@ -155,6 +240,8 @@ fn job_details_response(job: tts::TtsJob) -> JobDetailsResponse {
         capability: job.capability,
         voice: job.voice,
         model: job.model,
+        fishaudios2: job.fishaudios2,
+        reference_text: job.reference.map(|reference| reference.text),
         audio_content_type: job.audio_content_type,
         audio_size_bytes: job.audio_size_bytes,
         stage: job.stage,

@@ -5,6 +5,7 @@ use crate::error::AppError;
 
 pub mod image_tasks;
 pub mod task_status;
+pub mod tts;
 pub mod watch;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -367,15 +368,18 @@ impl OffloadClient {
         Ok(TaskId { cap, id })
     }
 
-    /// Submit a non-urgent `tts.*` task. Payload follows the kokoro contract:
-    /// `{ model, voice, input }` → response contains `audio_data_base64` +
-    /// `content_type`.
+    pub fn bucket_client(&self) -> image_tasks::OffloadImageClient {
+        image_tasks::OffloadImageClient::new(
+            self.http.clone(), self.base_url.clone(), self.api_key.clone(), self.watch.clone(),
+        )
+    }
+
+    /// Submit a non-urgent TTS task with an optional staged Fish Audio reference.
     pub async fn submit_tts_task(
         &self,
         capability: &str,
-        model: &str,
-        voice: &str,
-        text: &str,
+        payload: tts::TtsPayload<'_>,
+        reference_bucket: Option<&str>,
     ) -> Result<TaskId, AppError> {
         let url = format!("{}/api/task/submit", self.base_url);
         let body = serde_json::json!({
@@ -383,13 +387,9 @@ impl OffloadClient {
             "capability": capability,
             "urgent": false,
             "restartable": false,
-            "payload": {
-                "model": model,
-                "voice": voice,
-                "input": text,
-            },
+            "payload": payload,
             "fetchFiles": [],
-            "file_bucket": [],
+            "file_bucket": reference_bucket.into_iter().collect::<Vec<_>>(),
             "artifacts": [],
             "timeoutSecs": 24 * 3600u64,
             "maxWaitSecs": 24 * 3600u64,

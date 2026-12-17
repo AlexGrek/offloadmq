@@ -394,7 +394,7 @@ OAI is a standalone web application that gives end users access to AI capabiliti
 
 ### What it is
 
-- SPA web app — users log in, chat with LLMs over WebSocket, and submit image generation/analysis and TTS tasks
+- SPA web app — users log in, chat with LLMs over WebSocket, and submit image generation/analysis and TTS tasks. The [TTS API](oai/docs/tts.md#fish-audio-s2-pro) supports Fish Audio S2 generation settings and per-job reference voice cloning.
 - Stateless Rust/Axum backend; all state lives in PostgreSQL (users, sessions, quotas) and Garage/S3 (generated files)
 - Calls the OffloadMQ Client API to submit and poll tasks — OffloadMQ URI and credentials are admin-configurable at runtime
 - User accounts with per-user usage quotas

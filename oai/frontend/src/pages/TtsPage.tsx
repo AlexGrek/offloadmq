@@ -23,6 +23,8 @@ import {
   retryTtsJob,
   startTtsJob,
   ttsAudioUrl,
+  FISH_AUDIO_CAPABILITY,
+  type FishAudioOptions,
   type TtsCapability,
   type TtsJob,
 } from '../api/tts'
@@ -31,13 +33,14 @@ import { Button } from '../components/ui/button'
 import { Label } from '../components/ui/label'
 import type { CapabilitiesStatus } from '../lib/capabilitiesStatus'
 import { capabilityBaseLabel } from '../lib/modelAvailability'
-import { pickListedCapability } from '../lib/capability-picker'
+import { isListedCapability, pickListedCapability } from '../lib/capability-picker'
 import {
   applyStoredTtsParamsToNewForm,
   applyTtsParamsToNewForm,
   type TtsRouteState,
 } from '../lib/tts'
 import { TtsHistorySidebar, TTS_NEW_PANEL } from '../components/tts/TtsHistorySidebar'
+import { FishAudioControls, FishAudioJobSettings, type FishAudioReference } from '../components/tts/FishAudioControls'
 import { useAuth } from '../contexts/AuthContext'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { useToolSidebarOpen } from '../hooks/useToolSidebarOpen'
@@ -106,6 +109,10 @@ export default function TtsPage() {
   const [selectedCap, setSelectedCap] = useState('')
   const [selectedVoice, setSelectedVoice] = useState('')
   const [text, setText] = useState(DEFAULT_TEXT)
+  const [fishAudioOptions, setFishAudioOptions] = useState<FishAudioOptions>({})
+  const [reference, setReference] = useState<FishAudioReference | null>(null)
+  const fishAudio = selectedCap === FISH_AUDIO_CAPABILITY
+  const voice = fishAudio && reference ? 'default' : selectedVoice || (fishAudio ? 'default' : '')
 
   const [jobs, setJobs] = useState<TtsJob[]>([])
   const [jobsLoading, setJobsLoading] = useState(true)
@@ -209,21 +216,24 @@ export default function TtsPage() {
       setText,
       setSelectedCap,
       setSelectedVoice,
+      setFishAudioOptions,
     }),
     [],
   )
 
   const copyTtsToNewForm = useCallback(
-    (job: Pick<TtsJob, 'text' | 'capability' | 'voice'>) => {
+    (job: TtsJob) => {
       applyTtsParamsToNewForm(
         {
           text: job.text,
           capability: job.capability,
           voice: job.voice,
+          fishaudios2: job.fishaudios2,
         },
         ttsFormHandlers,
         capabilities,
       )
+      setReference(job.reference_text ? { jobId: job.job_id, text: job.reference_text } : null)
       setActivePanel(TTS_NEW_PANEL)
       setError(null)
     },
@@ -248,6 +258,7 @@ export default function TtsPage() {
         }
       }
       applyStoredTtsParamsToNewForm(parameters, ttsFormHandlers, capabilities)
+      setReference(null)
       setActivePanel(TTS_NEW_PANEL)
       setError(null)
     })()
@@ -269,9 +280,22 @@ export default function TtsPage() {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!token || !selectedCap || !selectedVoice || submitting) return
+    if (!token || !voice || !isListedCapability(selectedCap, capabilities) || submitting) return
     if (!text.trim()) {
       setError('Enter some text to synthesize.')
+      return
+    }
+    const clone = fishAudio ? reference : null
+    if (fishAudio && Array.from(text.trim()).length > 6000) {
+      setError('Fish Audio accepts up to 6,000 characters.')
+      return
+    }
+    if (clone && (Array.from(clone.text.trim()).length > 2000 || !clone.text.trim())) {
+      setError('Enter a reference transcript of 1 to 2,000 characters.')
+      return
+    }
+    if (clone?.file && (clone.file.size === 0 || clone.file.size > 16 * 1024 * 1024)) {
+      setError('Choose a nonempty reference clip of up to 16 MiB.')
       return
     }
     setError(null)
@@ -280,9 +304,14 @@ export default function TtsPage() {
     try {
       const res = await startTtsJob(token, {
         capability: selectedCap,
-        voice: selectedVoice,
+        voice,
         text: text.trim(),
-      })
+        fishaudios2: fishAudio && Object.values(fishAudioOptions).some(value => value !== undefined)
+          ? fishAudioOptions
+          : undefined,
+        reference_job_id: clone?.jobId,
+        reference_text: clone?.text.trim(),
+      }, clone?.file)
       setActivePanel(res.job_id)
       await refreshJob(res.job_id)
     } catch (err) {
@@ -378,12 +407,8 @@ export default function TtsPage() {
     copyTtsToNewForm(selectedJob)
   }
 
-  const canSubmit = useMemo(
-    () =>
-      capabilitiesStatus === 'ready' &&
-      Boolean(selectedCap && selectedVoice && text.trim() && !submitting),
-    [selectedCap, selectedVoice, text, submitting, capabilitiesStatus],
-  )
+  const canSubmit = capabilitiesStatus === 'ready'
+    && Boolean(isListedCapability(selectedCap, capabilities) && voice && text.trim() && !submitting)
 
   const pickerCapabilities = useMemo(
     () => ttsPickerCapabilities(capabilities),
@@ -498,15 +523,17 @@ export default function TtsPage() {
                       <input
                         id="tts-voice"
                         type="text"
-                        value={selectedVoice}
+                        value={voice}
+                        disabled={fishAudio && reference !== null}
                         onChange={e => setSelectedVoice(e.target.value)}
-                        placeholder="e.g., af_heart"
+                        placeholder={fishAudio ? 'default' : 'e.g., af_heart'}
                         className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-mono focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       />
                     ) : (
                       <select
                         id="tts-voice"
-                        value={selectedVoice}
+                        value={voice}
+                        disabled={fishAudio && reference !== null}
                         onChange={e => setSelectedVoice(e.target.value)}
                         className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
@@ -531,7 +558,21 @@ export default function TtsPage() {
                       placeholder="Type something to synthesize…"
                       data-testid="tts-text-input"
                     />
+                    {fishAudio && (
+                      <p className="text-xs text-muted-foreground">
+                        Add delivery cues in brackets, such as [whisper], [nervous laughter], or [angry].
+                      </p>
+                    )}
                   </div>
+
+                  {fishAudio && (
+                    <FishAudioControls
+                      options={fishAudioOptions}
+                      onOptionsChange={setFishAudioOptions}
+                      reference={reference}
+                      onReferenceChange={setReference}
+                    />
+                  )}
 
                   {/* Submit */}
                   <Button
@@ -575,7 +616,7 @@ export default function TtsPage() {
                         {jobTitle(selectedJob.text, 200)}
                       </h2>
                       <p className="font-mono text-xs text-muted-foreground">
-                        {capabilityBaseLabel(selectedJob.capability)} · {selectedJob.voice} ·{' '}
+                        {capabilityBaseLabel(selectedJob.capability)} · {selectedJob.reference_text ? 'Reference clone' : selectedJob.voice} ·{' '}
                         {selectedJob.status.replace(/_/g, ' ')}
                       </p>
                     </div>
@@ -647,6 +688,14 @@ export default function TtsPage() {
                         {selectedJob.text.trim() || '—'}
                       </p>
                     </section>
+
+                    {selectedJob.fishaudios2 && <FishAudioJobSettings options={selectedJob.fishaudios2} />}
+                    {selectedJob.reference_text && (
+                      <section className="space-y-1.5">
+                        <h3 className="text-xs font-medium text-muted-foreground">Reference transcript</h3>
+                        <p className="whitespace-pre-wrap text-sm">{selectedJob.reference_text}</p>
+                      </section>
+                    )}
 
                     {/* Audio / pending / error */}
                     {selectedJob.status === 'completed' && selectedJob.audio_content_type ? (

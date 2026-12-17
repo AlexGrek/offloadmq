@@ -96,7 +96,7 @@ def _smoke(
             raise FishAudioInstallError("Fish Audio smoke synthesis exceeded 300 seconds")
 
     audio = synthesize(config, executable, paths[0], paths[1], work,
-                       "This is the Fish Audio installation test.", 96, smoke_tick)
+                       "This is the Fish Audio installation test.", ["--max-tokens", "96"], smoke_tick)
     with wave.open(io.BytesIO(audio)) as wav:
         if not any(wav.readframes(wav.getnframes())):
             raise FishAudioInstallError("Fish Audio produced only silence during the smoke test")

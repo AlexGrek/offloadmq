@@ -1,4 +1,5 @@
 import { pickListedCapability } from './capability-picker'
+import type { FishAudioOptions } from '../api/tts'
 
 /** React Router location state for `/app/tts` deep links from other pages. */
 export type TtsRouteState = {
@@ -21,14 +22,16 @@ export interface ApplyTtsToNewFormHandlers {
   setText: (v: string) => void
   setSelectedCap: (v: string) => void
   setSelectedVoice: (v: string) => void
+  setFishAudioOptions: (v: FishAudioOptions) => void
 }
 
 export function applyTtsParamsToNewForm(
-  params: { text: string; capability?: string; voice?: string },
+  params: { text: string; capability?: string; voice?: string; fishaudios2?: FishAudioOptions | null },
   handlers: ApplyTtsToNewFormHandlers,
   capabilities?: readonly { base: string }[],
 ): void {
   handlers.setText(params.text)
+  handlers.setFishAudioOptions(params.fishaudios2 ?? {})
   if (params.capability) {
     const cap = capabilities?.length
       ? (pickListedCapability(params.capability, capabilities) ?? params.capability)
@@ -48,6 +51,9 @@ export function applyStoredTtsParamsToNewForm(
       text: storedTtsText(stored),
       capability: stored.capability != null ? String(stored.capability) : undefined,
       voice: stored.voice != null ? String(stored.voice) : undefined,
+      fishaudios2: stored.fishaudios2 && typeof stored.fishaudios2 === 'object'
+        ? stored.fishaudios2 as FishAudioOptions
+        : undefined,
     },
     handlers,
     capabilities,
