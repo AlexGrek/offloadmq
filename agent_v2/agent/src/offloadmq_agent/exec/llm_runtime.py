@@ -173,8 +173,9 @@ def run_process(
     prefix: str = "",
     *,
     hide_window: bool = False,
-    output_limit: int = MAX_CAPTURE,
+    output_limit: int | None = None,
 ) -> int:
+    limit = MAX_CAPTURE if output_limit is None else output_limit
     # Files avoid pipe deadlocks and unbounded in-memory communicate buffers.
     with (
         tempfile.TemporaryFile() as inp,
@@ -209,24 +210,24 @@ def run_process(
             while process.poll() is None:
                 tick()
                 if (
-                    os.fstat(out.fileno()).st_size > output_limit
-                    or os.fstat(err.fileno()).st_size > output_limit
+                    os.fstat(out.fileno()).st_size > limit
+                    or os.fstat(err.fileno()).st_size > limit
                 ):
-                    raise ValueError(f"Process output exceeded {output_limit / 2**20:g} MiB per stream")
+                    raise ValueError(f"Process output exceeded {limit / 2**20:g} MiB per stream")
                 time.sleep(0.1)
             tick()
             if (
-                os.fstat(out.fileno()).st_size > output_limit
-                or os.fstat(err.fileno()).st_size > output_limit
+                os.fstat(out.fileno()).st_size > limit
+                or os.fstat(err.fileno()).st_size > limit
             ):
-                raise ValueError(f"Process output exceeded {output_limit / 2**20:g} MiB per stream")
+                raise ValueError(f"Process output exceeded {limit / 2**20:g} MiB per stream")
             return process.returncode
         finally:
             # Also reap background children left behind by a successful parent.
             try:
                 _kill(process, job)
             finally:
-                _capture_output(process, out, err, output, prefix, tail=output_limit > MAX_CAPTURE)
+                _capture_output(process, out, err, output, prefix, tail=limit > MAX_CAPTURE)
 
 
 def _capture_output(
