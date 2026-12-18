@@ -6,6 +6,8 @@ import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, use
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Archive,
+  Bell,
+  BellOff,
   BookOpen,
   Braces,
   Inbox,
@@ -108,6 +110,7 @@ import { encodeInpaintMask, type InpaintMask } from '../lib/inpaintMask'
 import { ImageStashDrawer } from '../components/imggen/ImageStashDrawer'
 import { useImageStash } from '../hooks/useImageStash'
 import { usePasteImages } from '../hooks/usePasteImages'
+import { useQueueDoneChime } from '../hooks/useQueueDoneChime'
 import { VideoPromptGenerator } from '../components/imggen/VideoPromptGenerator'
 import { ToolDebugHeaderButton, ToolDebugModal } from '../components/ToolDebugModal'
 import { toolDebugReady } from '../lib/toolDebug'
@@ -269,6 +272,7 @@ export default function ImageGenerationPage() {
     runningWorldJobs,
     setForegroundJob,
   } = useProgress()
+  const [chimeOn, setChimeOn] = useQueueDoneChime(runningImageJobs.length)
   // Everything that competes for image agents feeds the sidebar's queue estimate:
   // generation plus Describe image, Image Tools, Background Remover and VR worlds.
   const queueJobs = useMemo(
@@ -1818,6 +1822,19 @@ export default function ImageGenerationPage() {
               <Download className="size-4" />
             </Button>
           )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => setChimeOn(!chimeOn)}
+            title={chimeOn ? 'Sound when queue finishes: on' : 'Sound when queue finishes: off'}
+            aria-label="Sound when queue finishes"
+            aria-pressed={chimeOn}
+            data-testid="imggen-chime-toggle"
+            className={chimeOn ? undefined : 'text-muted-foreground'}
+          >
+            {chimeOn ? <Bell className="size-4" /> : <BellOff className="size-4" />}
+          </Button>
           <ToolDebugHeaderButton
             onClick={() => setDebugOpen(true)}
             disabled={!viewingJob || !selectedJob}

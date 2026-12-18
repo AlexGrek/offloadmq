@@ -62,7 +62,8 @@ export function useRunningImageJobs(token: string | null) {
     if (!token) return
     void fetchJobs().finally(() => setLoading(false))
     const id = window.setInterval(() => {
-      if (document.hidden) return
+      // Keep going in a hidden tab while jobs run, so the queue-done chime can fire.
+      if (document.hidden && lastPayloadRef.current === '[]') return
       void fetchJobs()
     }, POLL_MS)
     return () => window.clearInterval(id)
