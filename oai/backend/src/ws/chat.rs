@@ -124,14 +124,13 @@ async fn handle_text(
         ClientCommand::ListCapabilities { req_id } => {
             chat::list_capabilities(req_id, tx, state).await;
         }
-        ClientCommand::Chat { req_id, capability, chat_id, content, attachment_ids, model_online, timeout_secs, max_wait_secs, runtime_secs } => {
+        ClientCommand::Chat { req_id, capability, chat_id, content, attachment_ids, timeout_secs, max_wait_secs, runtime_secs } => {
             let req = chat::ChatRequest {
                 req_id,
                 capability,
                 chat_id,
                 content,
                 attachment_ids,
-                model_online,
                 timeout_secs,
                 max_wait_secs,
                 runtime_secs,

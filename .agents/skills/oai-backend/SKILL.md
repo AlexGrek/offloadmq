@@ -348,11 +348,11 @@ Four sockets, all under `jwt_auth_middleware` (token via `?token=`): `/api/ws/ch
 { "type": "ping" }
 { "type": "list_capabilities", "req_id": "..." }
 { "type": "chat", "req_id": "...", "capability": "llm.qwen3:8b", "chat_id": "123",
-  "content": "...", "attachment_ids": ["..."], "model_online": true,
+  "content": "...", "attachment_ids": ["..."],
   "timeout_secs": null, "max_wait_secs": null, "runtime_secs": null }
 ```
 
-`model_online` picks the queue-wait default: 5 min when the model is up, 24 h when it is offline (wait for it to come back). `runtime_secs` defaults to 15 min; the poll deadline is `timeout_secs` if given, else `max_wait + runtime`.
+Interactive chat defaults to a 24-hour queue wait and a 15-minute agent runtime. The poll deadline is `timeout_secs` if given, else `max_wait_secs + runtime_secs`. Prompt Studio uses OffloadMQ task status and has no queue limit by default.
 
 ### Chat — Server → Client (`ServerEvent`)
 
@@ -380,7 +380,7 @@ Debate and movie sockets reuse `ServerEvent` with their own variants — `debate
 7. On `completed`: finalizes DB row, sends `task:result`
 8. On `failed`/`canceled`/timeout: finalizes DB row, sends `task:failed`
 
-**Background reconciliation**: `jobs::chat_worker` runs independently — reconciles any `status="pending"` assistant message even if the WS drops or the pod restarts. Deadline: `RECONCILE_DEADLINE_SECS` = 15 min from message creation.
+**Background reconciliation**: `jobs::chat_worker` reconciles pending assistant messages even if the WS drops or the pod restarts. The interactive chat age limit covers the default 24-hour queue wait plus the 15-minute runtime.
 
 ---
 

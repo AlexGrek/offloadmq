@@ -48,7 +48,7 @@ sequenceDiagram
   OAI->>DB: user message
   OAI->>MQ: POST /api/task/submit stream:true
   OAI-->>WS: task:queued
-  loop poll 1s max 300
+  loop poll every second
     OAI->>MQ: POST /api/task/poll
     OAI-->>WS: task:progress
   end
@@ -135,7 +135,7 @@ On connect, frontend sends `list_capabilities` with `req_id: 'init'`.
 ### OffloadMQ (backend, not WS)
 
 - Submit: `POST /api/task/submit` — `stream: true`, full `messages[]` (system + history)
-- Poll: `POST /api/task/poll/{cap}/{id}` every **1s**, **300** attempts (~5 min)
+- Poll: `POST /api/task/poll/{cap}/{id}` every **1s** until completion or the interactive deadline. By default, an interactive turn gets **24 hours** for pickup plus **15 minutes** for execution.
 - Client: `backend/src/offload/mod.rs`; factory: `services/offload_factory.rs` (admin settings)
 
 `build_offload_chat_messages`: system from `chats.system_prompt`; user `complete` only; assistant `complete` or `failed` (failed turns stay in context for the model).

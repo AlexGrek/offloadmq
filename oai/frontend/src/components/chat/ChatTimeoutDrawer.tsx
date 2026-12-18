@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { Clock, RotateCcw, X } from 'lucide-react'
-import type { ChatTimeoutSettings } from '@/lib/chat/timeoutSettings'
+import { DEFAULT_TIMEOUT_SETTINGS, type ChatTimeoutSettings } from '@/lib/chat/timeoutSettings'
 
 const TIMEOUT_DEFS: {
   key: keyof ChatTimeoutSettings
@@ -17,8 +17,8 @@ const TIMEOUT_DEFS: {
       'Wall-clock deadline from task creation, covering both the wait-for-agent phase and the execution phase. ' +
       'When this expires while the task is queued, it fails immediately. ' +
       'When it expires while running, the server sends a stop signal (HTTP 499) to the agent. ' +
-      'Leave empty for no server deadline — agents fall back to their own defaults (~600 s).',
-    placeholder: 'No limit',
+      'Leave empty to omit the OffloadMQ deadline.',
+    placeholder: 'No server deadline',
   },
   {
     key: 'maxWaitSecs',
@@ -26,9 +26,7 @@ const TIMEOUT_DEFS: {
     sublabel: 'maxWaitSecs · server-enforced',
     description:
       'Maximum seconds to wait for an agent to pick up the task. ' +
-      'If no agent claims it within this window the task fails immediately, without ever executing. ' +
-      'Useful when you want fast failure rather than indefinite queuing. ' +
-      'Leave empty for no wait limit — persistent tasks queue until an agent becomes available.',
+      'If no agent claims it within this window, the task fails before execution.',
     placeholder: 'No limit',
   },
   {
@@ -38,10 +36,8 @@ const TIMEOUT_DEFS: {
     description:
       'Maximum seconds the agent may spend executing the task after pickup, not counting wait time. ' +
       'The server passes this value to the agent unchanged and never enforces it directly — ' +
-      'the agent applies it as a local kill timer: HTTP timeout for LLM inference, process kill for shell tasks, etc. ' +
-      'Leave empty to use the agent\'s built-in default (~600 s). ' +
-      'Tip: combine with a long timeoutSecs (e.g. 3 h) to allow queuing but cap the actual inference.',
-    placeholder: 'Agent default (~600 s)',
+      'the agent applies it as a timeout for LLM inference.',
+    placeholder: String(DEFAULT_TIMEOUT_SETTINGS.runtimeSecs),
   },
 ]
 
@@ -97,7 +93,9 @@ export function ChatTimeoutDrawer({ open, onClose, settings, onChange, studio }:
 
               {TIMEOUT_DEFS.map(def => {
                 const value = settings[def.key]
-                const studioRuntime = studio && def.key === 'runtimeSecs'
+                const placeholder = !studio && def.key === 'maxWaitSecs'
+                  ? String(DEFAULT_TIMEOUT_SETTINGS.maxWaitSecs)
+                  : def.placeholder
                 return (
                   <div key={def.key} className="space-y-2">
                     <div>
@@ -107,16 +105,14 @@ export function ChatTimeoutDrawer({ open, onClose, settings, onChange, studio }:
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground leading-relaxed">
-                      {studioRuntime
-                        ? 'Maximum seconds the agent may spend executing the task after pickup. Leave empty for the 900-second default.'
-                        : def.description}
+                      {def.description}
                     </p>
                     <div className="flex items-center gap-2">
                       <input
                         type="number"
                         min={1}
                         value={value ?? ''}
-                        placeholder={studioRuntime ? '900' : def.placeholder}
+                        placeholder={placeholder}
                         onChange={e => {
                           const raw = e.target.value
                           onChange(def.key, raw === '' ? null : Math.max(1, parseInt(raw, 10)))

@@ -69,7 +69,7 @@ pub struct SendMessageRequest {
     pub capability: Option<String>,
     #[serde(default)]
     pub attachment_ids: Vec<String>,
-    /// Queue wait before giving up (seconds). Defaults to 5 min for interactive chat.
+    /// Queue wait before giving up (seconds). Defaults to 24 hours for interactive chat.
     #[serde(default)]
     pub max_wait_secs: Option<u32>,
 }
@@ -366,7 +366,6 @@ pub async fn send_message(
             chat_id,
             content: req.content,
             attachment_ids,
-            model_online: true,
             timeout_secs: None,
             max_wait_secs: req.max_wait_secs,
             runtime_secs: None,

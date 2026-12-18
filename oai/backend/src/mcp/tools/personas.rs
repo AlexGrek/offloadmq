@@ -896,7 +896,6 @@ async fn send_chat(ctx: &ToolContext, a: ChatArgs) -> Result<ToolOutput, AppErro
             chat_id: chat.id,
             content: a.message,
             attachment_ids: Vec::new(),
-            model_online: true,
             timeout_secs: None,
             max_wait_secs: None,
             runtime_secs: None,

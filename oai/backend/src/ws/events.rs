@@ -85,7 +85,6 @@ pub enum ClientCommand {
         content: String,
         #[serde(default)]
         attachment_ids: Vec<String>,
-        model_online: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         timeout_secs: Option<u32>,
         #[serde(skip_serializing_if = "Option::is_none")]
