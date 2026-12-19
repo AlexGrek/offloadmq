@@ -568,7 +568,7 @@ When the agent sends a progress update or resolves a task that is in `cancelRequ
    - **Shell tasks** (`shell.*`, `custom.shell`): The whole process tree is killed (SIGTERM, then SIGKILL after 5 s for `shell.*`; Windows job object), remaining stdout/stderr is collected, and a final resolve is sent with partial output. No artifacts are uploaded. See [shell-api.md](shell-api.md).
    - **Docker tasks**: The container is killed via `docker kill`, remaining output is collected and reported.
    - **LLM tasks** (`llm.*`, `custom.llm`): The streaming connection is closed and partial response text is reported.
-   - **Image generation** (`imggen.*`): Generation is abandoned and partial output (if any) is reported.
+   - **ComfyUI tasks** (`imggen.*`, `img-utils.*`, `txt2music.*`, and ComfyUI-based Worlds): The agent asks ComfyUI to remove the queued prompt or interrupt it by ID. Queued prompts can be removed on older ComfyUI versions. Interrupting a running prompt requires ComfyUI 0.3.57 or newer, or support for the per-job cancellation endpoint.
    - **Non-streaming executors** (`debug.echo`, `shellcmd.bash`, `tts.kokoro`): These run to completion but 499 on the final resolve is handled silently.
 3. **Final report**: The agent sends a resolve with the partial output collected so far. The server saves the output but keeps the task in `cancelRequested` state (the status in the resolve is ignored). The server returns 499 again, which the agent accepts silently.
 

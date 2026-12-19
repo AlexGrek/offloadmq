@@ -31,7 +31,7 @@ import numpy.typing as npt
 import requests
 from PIL import Image, ImageFilter, ImageOps
 
-from offloadmq_agent.exec.imggen.comfyui import download_file, queue_prompt, upload_image, wait_for_completion
+from offloadmq_agent.exec.imggen.comfyui import download_file, run_prompt, upload_image
 from offloadmq_agent.exec.imggen.output import upload_output_file
 from offloadmq_agent.exec.reporting import (
     TaskCancelled,
@@ -220,9 +220,10 @@ def _inpaint(transport: AgentTransport, task_id: TaskId, rgba: Image.Image, path
     rgba.save(path, format="PNG")
     name = upload_image(path)
     graph = outpaint_graph(name, **graph_args)
-    prompt_id = queue_prompt(graph, transport, task_id)
-    report_progress(transport, f"{stage} queued as prompt_id={prompt_id}", stage, task_id)
-    entry = wait_for_completion(prompt_id, transport, task_id, job_timeout)
+    entry, prompt_id = run_prompt(
+        graph, transport, task_id, job_timeout,
+        queued_message=f"{stage} queued", queued_stage=stage,
+    )
     content, _ = download_file(*_first_output_image(entry))
     img = Image.open(io.BytesIO(content)).convert("RGB")
     return np.asarray(img, np.float32) / 255.0, prompt_id

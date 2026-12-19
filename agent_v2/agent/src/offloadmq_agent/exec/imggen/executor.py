@@ -17,7 +17,7 @@ import requests
 from offloadmq_agent.wire import TaskId
 from offloadmq_agent.transport_exec import AgentTransport
 from offloadmq_agent.exec.reporting import TaskCancelled, make_failure_report, make_success_report, report_cancelled, report_progress, report_result
-from .comfyui import queue_prompt, wait_for_completion
+from .comfyui import run_prompt
 from .workflow import (
     load_workflow_template,
     inject_params,
@@ -86,10 +86,7 @@ def run_comfy_image_task(
         inject_values = build_injection_values(payload, task_type, data_path)
         graph = inject_params(graph, param_map, inject_values)
 
-        prompt_id = queue_prompt(graph, transport, task_id)
-        report_progress(transport, f"Queued as prompt_id={prompt_id}", "queued", task_id)
-
-        history_entry = wait_for_completion(prompt_id, transport, task_id, job_timeout)
+        history_entry, prompt_id = run_prompt(graph, transport, task_id, job_timeout)
         report_progress(transport, "Generation complete — collecting output", "collecting", task_id)
 
         seed = inject_values.get("seed") or payload.get("seed")

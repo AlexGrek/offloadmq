@@ -187,12 +187,10 @@ def fake_comfy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
         calls["uploaded_size"] = Image.open(path).size
         return "comfy_in.png"
 
-    def queue_prompt(graph: dict[str, Any], transport: Any = None, task_id: Any = None) -> str:
+    def run_prompt(graph: dict[str, Any], *args: Any, **kwargs: Any) -> tuple[dict[str, Any], str]:
         calls["graph"] = graph
-        return "prompt-1"
-
-    def wait_for_completion(prompt_id: str, *a: Any, **k: Any) -> dict[str, Any]:
-        return {"outputs": {"9": {"images": [{"filename": "d.png", "subfolder": "", "type": "output"}]}}}
+        entry = {"outputs": {"9": {"images": [{"filename": "d.png", "subfolder": "", "type": "output"}]}}}
+        return entry, "prompt-1"
 
     def download_file(filename: str, subfolder: str, file_type: str) -> tuple[bytes, str]:
         w, h = calls["uploaded_size"]
@@ -202,8 +200,7 @@ def fake_comfy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
         return buf.getvalue(), "image/png"
 
     monkeypatch.setattr(world_exec.wf, "upload_image", upload_image)
-    monkeypatch.setattr(world_exec, "queue_prompt", queue_prompt)
-    monkeypatch.setattr(world_exec, "wait_for_completion", wait_for_completion)
+    monkeypatch.setattr(world_exec, "run_prompt", run_prompt)
     monkeypatch.setattr(world_exec, "download_file", download_file)
     return calls
 

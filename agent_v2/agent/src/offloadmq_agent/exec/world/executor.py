@@ -20,7 +20,7 @@ import requests
 from PIL import Image, ImageOps
 
 from offloadmq_agent.exec.imggen import workflow as wf
-from offloadmq_agent.exec.imggen.comfyui import download_file, queue_prompt, wait_for_completion
+from offloadmq_agent.exec.imggen.comfyui import download_file, run_prompt
 from offloadmq_agent.exec.imggen.output import upload_output_file
 from offloadmq_agent.exec.reporting import (
     TaskCancelled,
@@ -127,10 +127,10 @@ def _run_depth(transport: AgentTransport, task_id: TaskId, image_name: str, data
     graph, param_map = wf.load_workflow_template(pack, DEPTH_TASK_TYPE, namespace=DEPTH_NAMESPACE)
     values = wf.build_injection_values({"input_image": image_name}, DEPTH_TASK_TYPE, data_path)
     graph = wf.inject_params(graph, param_map, values)
-    prompt_id = queue_prompt(graph, transport, task_id)
-    report_progress(transport, f"Depth ({DEPTH_NAMESPACE}.{pack}) queued as prompt_id={prompt_id}",
-                    "depth", task_id)
-    entry = wait_for_completion(prompt_id, transport, task_id, job_timeout)
+    entry, prompt_id = run_prompt(
+        graph, transport, task_id, job_timeout,
+        queued_message=f"Depth ({DEPTH_NAMESPACE}.{pack}) queued", queued_stage="depth",
+    )
     content, _ = download_file(*_first_output_image(entry))
     return Image.open(io.BytesIO(content)).copy(), prompt_id
 
