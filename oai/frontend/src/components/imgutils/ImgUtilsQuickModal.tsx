@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import {
   Download,
-  ExternalLink,
   Loader2,
   RotateCcw,
   Square,
@@ -400,15 +398,6 @@ export function ImgUtilsQuickModal({
               testId="imgutils-quick-error"
             />
           ) : null}
-
-          <div className="flex justify-end border-t border-border pt-3">
-            <Button variant="ghost" size="sm" asChild>
-              <Link to="/app/img-utils" className="gap-1.5">
-                <ExternalLink className="size-3.5" />
-                Open full app
-              </Link>
-            </Button>
-          </div>
         </SheetBody>
 
         {/* Nested (not a sibling): Sheet has no transform on its content, so a
