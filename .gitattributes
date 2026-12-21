@@ -1,0 +1,5 @@
+# LF everywhere, including Windows checkouts: files here end up inside Linux
+# images and Helm ConfigMaps, where CRLF breaks shell scripts.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

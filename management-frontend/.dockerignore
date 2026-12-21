@@ -43,3 +43,7 @@ docs/
 docker-compose.yml
 Dockerfile
 .dockerignore
+
+# Host dependencies (installed inside the image)
+node_modules/
+server/node_modules/

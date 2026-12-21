@@ -1,5 +1,13 @@
 version: '3'
 
+# Task runs these commands with its built-in POSIX shell, so they also work from
+# PowerShell on Windows. Keep them free of tools Windows lacks (date, sleep, openssl).
+env:
+  # Deploy as the namespaced local-builder identity when its kubeconfig exists.
+  # A KUBECONFIG already set in the environment wins.
+  KUBECONFIG:
+    sh: f="${HOME:-$USERPROFILE}/.kube/local-builder.yaml"; if test -f "$f"; then echo "$f"; fi
+
 vars:
   APP_NAME: offloadmq
   CHART_DIR: offloadmq-chart
@@ -15,6 +23,11 @@ vars:
   VERSION: ""
 
 tasks:
+  preflight:docker:
+    internal: true
+    cmd: |
+      docker info >/dev/null 2>&1 || { echo "ERROR: Docker is not running (start Docker Desktop)."; exit 1; }
+
   # ── Dev ───────────────────────────────────────────────────────────────────────
 
   dev:
@@ -73,10 +86,11 @@ tasks:
         echo "ERROR: {{.SECRETS_FILE}} already exists. Use 'task secrets:force' to regenerate."
         exit 1
       fi
-      AGENT_KEY=$(openssl rand -hex 32)
-      CLIENT_KEY=$(openssl rand -hex 32)
-      JWT_SECRET=$(openssl rand -hex 48)
-      MGMT_TOKEN=$(openssl rand -hex 48)
+      rand() { node -e 'process.stdout.write(require("crypto").randomBytes(+process.argv[1]).toString("hex"))' "$1"; }
+      AGENT_KEY=$(rand 32)
+      CLIENT_KEY=$(rand 32)
+      JWT_SECRET=$(rand 48)
+      MGMT_TOKEN=$(rand 48)
       printf 'secrets:\n  AGENT_API_KEYS: "%s"\n  CLIENT_API_KEYS: "%s"\n  JWT_SECRET: "%s"\n  MGMT_TOKEN: "%s"\n' \
         "$AGENT_KEY" "$CLIENT_KEY" "$JWT_SECRET" "$MGMT_TOKEN" > {{.SECRETS_FILE}}
       echo "✓ Generated {{.SECRETS_FILE}} with random secrets"
@@ -87,10 +101,19 @@ tasks:
       - rm -f {{.SECRETS_FILE}}
       - task: secrets
 
+  secrets:pull:
+    desc: Recover .secrets.yaml from the live Helm release (never overwrites)
+    cmd: |
+      set -eo pipefail
+      helm get values {{.RELEASE}} -n {{.NAMESPACE}} -o json |
+        node -e 'const fs=require("fs");const s=JSON.parse(fs.readFileSync(0,"utf8")).secrets;if(!s)throw new Error("release has no secrets values");fs.writeFileSync(process.argv[1],JSON.stringify({secrets:s},null,2)+"\n",{mode:0o600,flag:"wx"})' {{.SECRETS_FILE}}
+      echo "✓ Wrote {{.SECRETS_FILE}} from the {{.RELEASE}} release"
+
   # ── Docker ────────────────────────────────────────────────────────────────────
 
   docker:release:
     desc: Build and push backend Docker image (linux/amd64)
+    deps: [preflight:docker]
     cmd: |
       docker buildx build \
         --platform linux/amd64 \
@@ -100,6 +123,7 @@ tasks:
 
   docker:release:frontend:
     desc: Build and push management frontend Docker image (linux/amd64)
+    deps: [preflight:docker]
     cmd: |
       docker buildx build \
         --platform linux/amd64 \
@@ -124,8 +148,13 @@ tasks:
       #!/usr/bin/env bash
       set -e
       if [ ! -f {{.SECRETS_FILE}} ]; then
-        echo "ERROR: {{.SECRETS_FILE}} not found. Run 'task secrets' first."
-        exit 1
+        # An existing release must keep its keys; only a fresh install may generate new ones.
+        if helm status {{.RELEASE}} -n {{.NAMESPACE}} >/dev/null 2>&1; then
+          "{{.TASK_EXE}}" secrets:pull
+        else
+          echo "ERROR: {{.SECRETS_FILE}} not found and no release to recover it from. Run 'task secrets' first."
+          exit 1
+        fi
       fi
       HELM_ARGS=(
         --namespace {{.NAMESPACE}}
@@ -140,22 +169,14 @@ tasks:
         echo "==> Pre-pulling images on cluster nodes..."
         helm template {{.RELEASE}} {{.CHART_DIR}} "${HELM_ARGS[@]}" \
           --set imagePullPolicy.preLoadImages=true \
+          --show-only templates/image-pull-job.yaml \
           | kubectl apply -n {{.NAMESPACE}} -f -
         job="offloadmq-image-pull-{{.TAG}}"
-        timeout=120; elapsed=0
-        while [ $elapsed -lt $timeout ]; do
-          sleep 5; elapsed=$((elapsed + 5))
-          if kubectl wait --for=condition=Complete "job/$job" -n {{.NAMESPACE}} --timeout=5s 2>/dev/null; then
-            echo "✓ Image pull complete"
-            kubectl delete "job/$job" -n {{.NAMESPACE}} --ignore-not-found=true 2>/dev/null || true
-            break
-          fi
-          if ! kubectl get "job/$job" -n {{.NAMESPACE}} >/dev/null 2>&1; then
-            echo "✓ Image pull already complete"
-            break
-          fi
-          echo "Pulling... (${elapsed}/${timeout}s)"
-        done
+        if kubectl wait --for=condition=Complete "job/$job" -n {{.NAMESPACE}} --timeout=120s; then
+          echo "✓ Image pull complete"
+        fi
+        # Remove it either way so helm upgrade can create its own copy.
+        kubectl delete "job/$job" -n {{.NAMESPACE}} --ignore-not-found=true
         echo "==> Upgrading {{.RELEASE}} → {{.IMAGE}}:{{.TAG}}"
         helm upgrade {{.RELEASE}} {{.CHART_DIR}} "${HELM_ARGS[@]}"
       else

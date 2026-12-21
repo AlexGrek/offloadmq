@@ -139,6 +139,14 @@ task rollback                  # Roll back to the previous helm revision
 task clean                     # Clean build artifacts (cargo, frontend dist)
 ```
 
+### Shipping from Windows
+
+`task ship` (root and `oai/`) runs from PowerShell. Needs Docker Desktop (running, logged in to
+Docker Hub), Task, Helm, kubectl, Node.js and Git (`winget install Task.Task Helm.Helm`).
+Both Taskfiles use `~/.kube/local-builder.yaml` when it exists and `KUBECONFIG` is unset.
+A missing `.secrets.yaml` is recovered from the live release (`task secrets:pull`); never
+regenerate it for an existing release. [.gitattributes](.gitattributes) keeps checkouts LF.
+
 ### Releasing
 
 See [docs/releasing.md](docs/releasing.md) for the release process, including:

@@ -1,5 +1,13 @@
 version: '3'
 
+# Task runs these commands with its built-in POSIX shell, so they also work from
+# PowerShell on Windows. Keep them free of tools Windows lacks (date, sleep, openssl).
+env:
+  # Deploy as the namespaced local-builder identity when its kubeconfig exists.
+  # A KUBECONFIG already set in the environment wins.
+  KUBECONFIG:
+    sh: f="${HOME:-$USERPROFILE}/.kube/local-builder.yaml"; if test -f "$f"; then echo "$f"; fi
+
 vars:
   RELEASE: oai
   NAMESPACE: oai
@@ -27,6 +35,25 @@ vars:
   STORAGE_FS_ROOT: ./.data/storage
 
 tasks:
+  preflight:docker:
+    internal: true
+    cmd: |
+      docker info >/dev/null 2>&1 || { echo "ERROR: Docker is not running (start Docker Desktop)."; exit 1; }
+
+  buildx:builder:
+    internal: true
+    deps: [preflight:docker]
+    cmd: |
+      docker buildx inspect {{.BUILDX_BUILDER}} >/dev/null 2>&1 ||
+        docker buildx create --name {{.BUILDX_BUILDER}} --driver docker-container
+
+  deps:frontend:
+    internal: true
+    dir: frontend
+    status:
+      - test -f node_modules/.package-lock.json && test ! package-lock.json -nt node_modules/.package-lock.json
+    cmd: npm ci
+
   # ── Dev environment ──────────────────────────────────────────────────────────
 
   dev:
@@ -192,6 +219,7 @@ tasks:
 
   build:frontend:
     desc: Build React frontend (production)
+    deps: [deps:frontend]
     dir: frontend
     env:
       # Short git hash — same identity as the Docker image tag and the backend's
@@ -232,6 +260,7 @@ tasks:
 
   docker:build:
     desc: Build frontend then build the Docker image (amd64) with local buildx cache
+    deps: [buildx:builder]
     cmds:
       - task: build:frontend
       - mkdir -p {{.BUILDX_LOCAL_CACHE}}
@@ -248,6 +277,7 @@ tasks:
 
   docker:release:
     desc: Build frontend then build + push Docker image to Docker Hub
+    deps: [buildx:builder]
     cmds:
       - task: build:frontend
       - mkdir -p {{.BUILDX_LOCAL_CACHE}}
@@ -324,12 +354,8 @@ tasks:
       # On failure `&&` short-circuits, so no "finished" line and a non-zero exit.
       # ship:run is deliberately not `internal` (that blocks calling it from the shell too).
       - |
-        start_s=$(date +%s) && started="$(date)" && {{.TASK_EXE}} ship:run && {
-          end_s=$(date +%s); d=$((end_s - start_s))
-          echo "Started at  $started"
-          echo "Finished at $(date)"
-          printf 'Elapsed     %dm %02ds\n' $((d / 60)) $((d % 60))
-        }
+        start=$(node -p 'Date.now()') && "{{.TASK_EXE}}" ship:run &&
+          node -e 'const s=+process.argv[1],n=Date.now(),d=Math.round((n-s)/1000);console.log("Started at  "+new Date(s)+"\nFinished at "+new Date(n)+"\nElapsed     "+Math.floor(d/60)+"m "+String(d%60).padStart(2,"0")+"s")' "$start"
 
   # No desc on purpose: hidden from `task --list`, but callable by `ship`.
   ship:run:
