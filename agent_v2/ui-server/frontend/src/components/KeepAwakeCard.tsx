@@ -21,7 +21,7 @@ function platformHint(platform: string): string {
 }
 
 function powerState(status: StartupStatus): string {
-  if (!status.battery_pause_available) return "Not supported on this platform yet (macOS only)";
+  if (!status.battery_pause_available) return "Battery detection unavailable";
   if (status.power_paused) return "On battery — agent paused";
   if (status.on_battery === true) return "On battery";
   if (status.on_battery === false) return "On external power";

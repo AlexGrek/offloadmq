@@ -269,7 +269,7 @@ def _kill_tree(proc: subprocess.Popen[bytes], job: WindowsJob | None, *, gracefu
             job.terminate()
         except (OSError, TimeoutError):
             logger.warning("shell: Windows job termination failed", exc_info=True)
-    else:
+    elif sys.platform != "win32":
         if graceful and proc.poll() is None:
             try:
                 os.killpg(proc.pid, signal.SIGTERM)

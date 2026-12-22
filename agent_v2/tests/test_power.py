@@ -30,10 +30,45 @@ def test_parse_pmset(output: str, expected: bool | None) -> None:
     assert power.parse_pmset(output) is expected
 
 
-def test_on_battery_is_unknown_off_macos(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_on_battery_is_unknown_on_linux(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(power.sys, "platform", "linux")
     assert power.available() is False
     assert power.on_battery() is None
+
+
+@pytest.mark.parametrize(
+    ("success", "ac_status", "battery_flag", "expected"),
+    [
+        (1, 0, 1, True),
+        (1, 1, 8, False),
+        (1, 255, 128, False),
+        (1, 255, 255, None),
+        (0, 0, 0, None),
+    ],
+)
+def test_windows_power_status(
+    monkeypatch: pytest.MonkeyPatch,
+    success: int,
+    ac_status: int,
+    battery_flag: int,
+    expected: bool | None,
+) -> None:
+    from types import SimpleNamespace
+
+    def get_status(pointer):
+        pointer._obj.ac_line_status = ac_status
+        pointer._obj.battery_flag = battery_flag
+        return success
+
+    monkeypatch.setattr(power.sys, "platform", "win32")
+    monkeypatch.setattr(
+        power.ctypes,
+        "WinDLL",
+        lambda _: SimpleNamespace(GetSystemPowerStatus=get_status),
+        raising=False,
+    )
+    assert power.available()
+    assert power.on_battery() is expected
 
 
 def _orchestrator(tmp_path: Path, *, pause_on_battery: bool) -> Orchestrator:

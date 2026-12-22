@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -148,7 +149,7 @@ def _kill(process: subprocess.Popen[bytes], job: WindowsJob | None) -> None:
     try:
         if job is not None:
             job.terminate()
-        else:
+        elif sys.platform != "win32":
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:

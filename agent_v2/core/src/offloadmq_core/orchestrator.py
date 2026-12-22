@@ -1296,7 +1296,7 @@ class Orchestrator:
 
     def set_pause_on_battery(self, enable: bool) -> Settings:
         if enable and not power.available():
-            raise ValueError("Battery detection is only available on macOS")
+            raise ValueError("Battery detection is unavailable on this system")
         return self.apply_settings(pause_on_battery=enable)
 
     def set_win_startup(self, enable: bool) -> Settings:
