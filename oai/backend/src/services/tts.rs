@@ -108,7 +108,10 @@ impl JobReconciler for TtsReconciler {
         let filename = path.rsplit('/').next().unwrap_or(&path).to_string();
         if let Err(e) = record_tts_generation_parameters(state, job, &filename, &content_type).await
         {
-            tracing::warn!("failed to record generation parameters for tts job {}: {e}", job.id);
+            tracing::warn!(
+                "failed to record generation parameters for tts job {}: {e}",
+                job.id
+            );
         }
         Ok(())
     }
@@ -415,7 +418,9 @@ pub async fn audio_bytes(
     let Some(path) = job.audio_storage_path else {
         return Err(AppError::NotFound);
     };
-    let content_type = job.audio_content_type.unwrap_or_else(|| "audio/wav".to_string());
+    let content_type = job
+        .audio_content_type
+        .unwrap_or_else(|| "audio/wav".to_string());
     let op = storage::operator(state)?;
     let bytes = storage::read(op, &path).await?;
     Ok((bytes, content_type))

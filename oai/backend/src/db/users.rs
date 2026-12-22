@@ -12,7 +12,10 @@ use crate::{
 pub type User = users::Model;
 
 pub async fn find_by_id(db: &DatabaseConnection, id: i64) -> Result<Option<User>, AppError> {
-    Entity::find_by_id(id).one(db).await.map_err(AppError::Database)
+    Entity::find_by_id(id)
+        .one(db)
+        .await
+        .map_err(AppError::Database)
 }
 
 pub async fn find_by_login(db: &DatabaseConnection, login: &str) -> Result<Option<User>, AppError> {

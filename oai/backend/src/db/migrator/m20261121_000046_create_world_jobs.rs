@@ -11,7 +11,12 @@ impl MigrationTrait for Migration {
         let mut table = Table::create();
         table
             .table(WorldJobs::Table)
-            .col(ColumnDef::new(WorldJobs::Id).big_integer().not_null().primary_key())
+            .col(
+                ColumnDef::new(WorldJobs::Id)
+                    .big_integer()
+                    .not_null()
+                    .primary_key(),
+            )
             .col(ColumnDef::new(WorldJobs::UserId).big_integer().not_null());
         for col in [WorldJobs::CreatedAt, WorldJobs::UpdatedAt] {
             table.col(
@@ -21,7 +26,12 @@ impl MigrationTrait for Migration {
                     .default(Expr::current_timestamp()),
             );
         }
-        for col in [WorldJobs::Status, WorldJobs::Capability, WorldJobs::Mode, WorldJobs::ParamsJson] {
+        for col in [
+            WorldJobs::Status,
+            WorldJobs::Capability,
+            WorldJobs::Mode,
+            WorldJobs::ParamsJson,
+        ] {
             table.col(ColumnDef::new(col).text().not_null());
         }
         for col in [
@@ -39,8 +49,16 @@ impl MigrationTrait for Migration {
         table
             .col(ColumnDef::new(WorldJobs::InputImageId).big_integer().null())
             .col(ColumnDef::new(WorldJobs::PlyBytes).big_integer().null())
-            .col(ColumnDef::new(WorldJobs::StartedAt).timestamp_with_time_zone().null())
-            .col(ColumnDef::new(WorldJobs::TypicalRuntimeSeconds).double().null())
+            .col(
+                ColumnDef::new(WorldJobs::StartedAt)
+                    .timestamp_with_time_zone()
+                    .null(),
+            )
+            .col(
+                ColumnDef::new(WorldJobs::TypicalRuntimeSeconds)
+                    .double()
+                    .null(),
+            )
             .foreign_key(
                 ForeignKey::create()
                     .from(WorldJobs::Table, WorldJobs::InputImageId)
@@ -59,14 +77,22 @@ impl MigrationTrait for Migration {
             ("idx_world_jobs_status", WorldJobs::Status),
         ] {
             manager
-                .create_index(Index::create().name(name).table(WorldJobs::Table).col(col).to_owned())
+                .create_index(
+                    Index::create()
+                        .name(name)
+                        .table(WorldJobs::Table)
+                        .col(col)
+                        .to_owned(),
+                )
                 .await?;
         }
         Ok(())
     }
 
     async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(WorldJobs::Table).to_owned()).await
+        manager
+            .drop_table(Table::drop().table(WorldJobs::Table).to_owned())
+            .await
     }
 }
 
@@ -102,4 +128,7 @@ enum Users {
 }
 
 #[derive(Iden)]
-enum ImageFiles { Table, Id }
+enum ImageFiles {
+    Table,
+    Id,
+}

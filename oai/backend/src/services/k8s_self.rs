@@ -134,15 +134,15 @@ impl K8sClusterAccess {
         let port = std::env::var("KUBERNETES_SERVICE_PORT").unwrap_or_else(|_| "443".into());
         let api_server = format!("https://{host}:{port}");
 
-        let token = tokio::fs::read_to_string(SA_TOKEN_PATH).await.map_err(|e| {
-            AppError::ExternalService(format!(
-                "service account token not available ({SA_TOKEN_PATH}): {e}"
-            ))
-        })?;
+        let token = tokio::fs::read_to_string(SA_TOKEN_PATH)
+            .await
+            .map_err(|e| {
+                AppError::ExternalService(format!(
+                    "service account token not available ({SA_TOKEN_PATH}): {e}"
+                ))
+            })?;
         let ca_pem = tokio::fs::read(SA_CA_PATH).await.map_err(|e| {
-            AppError::ExternalService(format!(
-                "cluster CA not available ({SA_CA_PATH}): {e}"
-            ))
+            AppError::ExternalService(format!("cluster CA not available ({SA_CA_PATH}): {e}"))
         })?;
 
         Ok(Self {
@@ -232,9 +232,10 @@ pub async fn get_pod_status(
         .map_err(|e| AppError::ExternalService(format!("kubernetes API request failed: {e}")))?;
 
     let status = resp.status();
-    let body = resp.text().await.map_err(|e| {
-        AppError::ExternalService(format!("kubernetes API response body: {e}"))
-    })?;
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| AppError::ExternalService(format!("kubernetes API response body: {e}")))?;
 
     if !status.is_success() {
         return Err(AppError::ExternalService(format!(
@@ -243,9 +244,8 @@ pub async fn get_pod_status(
         )));
     }
 
-    let parsed: K8sPodBody = serde_json::from_str(&body).map_err(|e| {
-        AppError::ExternalService(format!("kubernetes pod JSON parse error: {e}"))
-    })?;
+    let parsed: K8sPodBody = serde_json::from_str(&body)
+        .map_err(|e| AppError::ExternalService(format!("kubernetes pod JSON parse error: {e}")))?;
 
     let ready = parsed
         .status
@@ -309,19 +309,16 @@ pub async fn get_pod_logs(
 
     let client = cluster.http_client()?;
     let resp = cluster
-        .auth(client.get(cluster.logs_url(
-            &pod.pod_name,
-            &container,
-            &log_query,
-        )))
+        .auth(client.get(cluster.logs_url(&pod.pod_name, &container, &log_query)))
         .send()
         .await
         .map_err(|e| AppError::ExternalService(format!("kubernetes log request failed: {e}")))?;
 
     let status = resp.status();
-    let content = resp.text().await.map_err(|e| {
-        AppError::ExternalService(format!("kubernetes log response body: {e}"))
-    })?;
+    let content = resp
+        .text()
+        .await
+        .map_err(|e| AppError::ExternalService(format!("kubernetes log response body: {e}")))?;
 
     if !status.is_success() {
         return Err(AppError::ExternalService(format!(

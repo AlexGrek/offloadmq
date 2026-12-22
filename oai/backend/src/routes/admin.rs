@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, Query, State},
     Json,
+    extract::{Path, Query, State},
 };
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +10,7 @@ use crate::{
     db::{app_settings, image_generation, image_worker_logs, users},
     error::AppError,
     middleware::AuthenticatedUser,
-    routes::images::{job_details_response, JobDetailsResponse},
+    routes::images::{JobDetailsResponse, job_details_response},
     services::{connection, image_jobs, k8s_self},
     state::AppState,
 };
@@ -141,7 +141,9 @@ pub async fn am_i_admin(
     let user = users::find_by_id(&state.db, user_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok(Json(AmIAdminResponse { is_admin: user.is_admin == Some(true) }))
+    Ok(Json(AmIAdminResponse {
+        is_admin: user.is_admin == Some(true),
+    }))
 }
 
 pub async fn check_connection(
@@ -162,7 +164,10 @@ pub async fn check_connection(
         None => None,
     };
 
-    Ok(Json(CheckConnectionResponse { client_token, management_token }))
+    Ok(Json(CheckConnectionResponse {
+        client_token,
+        management_token,
+    }))
 }
 
 pub async fn admin_list_image_jobs(
@@ -170,7 +175,9 @@ pub async fn admin_list_image_jobs(
     AuthenticatedUser(_): AuthenticatedUser,
 ) -> Result<Json<Vec<JobDetailsResponse>>, AppError> {
     let details = image_jobs::list_all_job_details(&state, 200).await?;
-    Ok(Json(details.into_iter().map(job_details_response).collect()))
+    Ok(Json(
+        details.into_iter().map(job_details_response).collect(),
+    ))
 }
 
 pub async fn admin_get_image_job(
@@ -190,7 +197,9 @@ pub async fn admin_reconcile_image_job(
 ) -> Result<Json<serde_json::Value>, AppError> {
     let job_id = parse_id(&job_id)?;
     image_jobs::reconcile_job(&state, job_id).await?;
-    Ok(Json(serde_json::json!({ "ok": true, "job_id": job_id.to_string() })))
+    Ok(Json(
+        serde_json::json!({ "ok": true, "job_id": job_id.to_string() }),
+    ))
 }
 
 pub async fn admin_list_image_files(
@@ -319,8 +328,7 @@ pub async fn admin_list_image_worker_logs(
 ) -> Result<Json<Vec<AdminImageWorkerLog>>, AppError> {
     let logs = image_worker_logs::list_latest(&state.db, 1000).await?;
     Ok(Json(
-        logs
-            .into_iter()
+        logs.into_iter()
             .map(|l| AdminImageWorkerLog {
                 id: l.id.to_string(),
                 run_id: l.run_id,
@@ -343,9 +351,14 @@ fn present_token(token: &Option<String>) -> Option<&str> {
 }
 
 fn into_result(probe: connection::TokenProbe) -> TokenCheckResult {
-    TokenCheckResult { ok: probe.ok, error: probe.error }
+    TokenCheckResult {
+        ok: probe.ok,
+        error: probe.error,
+    }
 }
 
 fn parse_id(value: &str) -> Result<i64, AppError> {
-    value.parse::<i64>().map_err(|_| AppError::BadRequest("invalid job id".into()))
+    value
+        .parse::<i64>()
+        .map_err(|_| AppError::BadRequest("invalid job id".into()))
 }

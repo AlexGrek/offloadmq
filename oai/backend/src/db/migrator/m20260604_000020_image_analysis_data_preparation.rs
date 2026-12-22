@@ -16,7 +16,9 @@ impl MigrationTrait for Migration {
                 Table::alter()
                     .table(ImageAnalysisJobs::Table)
                     .add_column(
-                        ColumnDef::new(ImageAnalysisJobs::DataPreparation).text().null(),
+                        ColumnDef::new(ImageAnalysisJobs::DataPreparation)
+                            .text()
+                            .null(),
                     )
                     .to_owned(),
             )

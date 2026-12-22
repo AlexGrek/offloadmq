@@ -46,13 +46,23 @@ async fn try_attach_preview(
     let op = storage::operator(state)?;
     let path = image_paths::prompt_preview_path(user_id, &bucket, &content);
     storage::write(op, &path, thumb_jpeg).await?;
-    prompts::mark_preview(&state.db, user_id, &bucket, &content, chrono::Utc::now().fixed_offset())
-        .await?;
+    prompts::mark_preview(
+        &state.db,
+        user_id,
+        &bucket,
+        &content,
+        chrono::Utc::now().fixed_offset(),
+    )
+    .await?;
     Ok(())
 }
 
 /// JPEG bytes of an owned entry's preview; `NotFound` when it has none.
-pub async fn preview_bytes(state: &AppState, user_id: i64, entry_id: i64) -> Result<Vec<u8>, AppError> {
+pub async fn preview_bytes(
+    state: &AppState,
+    user_id: i64,
+    entry_id: i64,
+) -> Result<Vec<u8>, AppError> {
     let entry = prompts::find_owned(&state.db, user_id, entry_id).await?;
     if entry.preview_updated_at.is_none() {
         return Err(AppError::NotFound);
@@ -68,7 +78,9 @@ pub async fn preview_bytes(state: &AppState, user_id: i64, entry_id: i64) -> Res
 /// Delete the preview blobs of `removed` rows whose content no remaining entry
 /// references. Best-effort.
 async fn collect_orphans(state: &AppState, removed: &[PromptEntry]) {
-    let Ok(op) = storage::operator(state) else { return };
+    let Ok(op) = storage::operator(state) else {
+        return;
+    };
     for row in removed.iter().filter(|r| r.preview_updated_at.is_some()) {
         match prompts::content_referenced(&state.db, row.user_id, &row.bucket, &row.content).await {
             Ok(true) => {}
@@ -78,7 +90,10 @@ async fn collect_orphans(state: &AppState, removed: &[PromptEntry]) {
                     tracing::warn!("prompt preview: cannot delete orphan {path}: {e}");
                 }
             }
-            Err(e) => tracing::warn!("prompt preview: orphan check failed for entry {}: {e}", row.id),
+            Err(e) => tracing::warn!(
+                "prompt preview: orphan check failed for entry {}: {e}",
+                row.id
+            ),
         }
     }
 }
@@ -111,13 +126,20 @@ pub async fn update_content(
     if let Err(e) = copy_preview(state, &before, &after).await {
         tracing::warn!("prompt preview: cannot carry preview of entry {id} over an edit: {e}");
         prompts::clear_preview(&state.db, id).await?;
-        return Ok(PromptEntry { preview_updated_at: None, ..after });
+        return Ok(PromptEntry {
+            preview_updated_at: None,
+            ..after
+        });
     }
     collect_orphans(state, &[before]).await;
     Ok(after)
 }
 
-async fn copy_preview(state: &AppState, from: &PromptEntry, to: &PromptEntry) -> Result<(), AppError> {
+async fn copy_preview(
+    state: &AppState,
+    from: &PromptEntry,
+    to: &PromptEntry,
+) -> Result<(), AppError> {
     let op = storage::operator(state)?;
     let src = image_paths::prompt_preview_path(from.user_id, &from.bucket, &from.content);
     let dst = image_paths::prompt_preview_path(to.user_id, &to.bucket, &to.content);

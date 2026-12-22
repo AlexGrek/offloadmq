@@ -75,7 +75,8 @@ pub struct UpscaleParams {
 
 impl UpscaleParams {
     pub fn validate(&self) -> Result<(), crate::error::AppError> {
-        if !self.scale.is_finite() || !(MIN_UPSCALE_SCALE..=MAX_UPSCALE_SCALE).contains(&self.scale)
+        if !self.scale.is_finite()
+            || !(MIN_UPSCALE_SCALE..=MAX_UPSCALE_SCALE).contains(&self.scale)
             || !self.capability.starts_with("img-utils.")
             || !self.workflow.starts_with("upscale")
         {
@@ -191,7 +192,8 @@ pub fn parse_stored_pipeline_params(job: &ImageGenerationJob) -> ImagePipelinePa
     if raw.is_empty() || raw == "{}" {
         return ImagePipelineParams::from_job_columns(job);
     }
-    ImagePipelineParams::from_json(raw).unwrap_or_else(|_| ImagePipelineParams::from_job_columns(job))
+    ImagePipelineParams::from_json(raw)
+        .unwrap_or_else(|_| ImagePipelineParams::from_job_columns(job))
 }
 
 #[cfg(test)]
@@ -201,7 +203,9 @@ mod tests {
     #[test]
     fn rejects_invalid_upscale_configuration() {
         let mut p = UpscaleParams {
-            capability: "img-utils.seedvr2".into(), workflow: "upscale".into(), scale: 2.0,
+            capability: "img-utils.seedvr2".into(),
+            workflow: "upscale".into(),
+            scale: 2.0,
         };
         for scale in [f64::NAN, f64::INFINITY, 0.0, 0.99, 3.01, 4.0, 8.0] {
             p.scale = scale;

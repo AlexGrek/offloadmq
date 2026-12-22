@@ -398,7 +398,10 @@ pub async fn delete(state: &AppState, user_id: i64, id: i64) -> Result<(), AppEr
         .filter(|p| p.id != id)
         .flat_map(face_ids)
         .collect();
-    for face in face_ids(&persona).into_iter().filter(|f| !shared.contains(f)) {
+    for face in face_ids(&persona)
+        .into_iter()
+        .filter(|f| !shared.contains(f))
+    {
         match image_jobs::remove_user_image_any(state, user_id, face).await {
             Ok(()) | Err(AppError::NotFound) => {}
             Err(e) => tracing::warn!("persona {id}: deleting face image {face}: {e}"),

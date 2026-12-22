@@ -278,10 +278,12 @@ impl HeuristicStorage {
             let machine_key = record.make_machine_key();
             let key_tuple = (record.runner_id.clone(), record.capability.clone());
 
-            runner_cap_records
-                .entry(key_tuple)
-                .or_default()
-                .push((cap_key, runner_key, machine_key, record));
+            runner_cap_records.entry(key_tuple).or_default().push((
+                cap_key,
+                runner_key,
+                machine_key,
+                record,
+            ));
         }
 
         for (_, mut records) in runner_cap_records {

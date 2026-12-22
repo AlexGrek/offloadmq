@@ -2,14 +2,20 @@
 
 use super::*;
 
-pub(super) async fn reconcile_assemble(state: &AppState, job: &mut movie::MovieJob) -> Result<(), AppError> {
+pub(super) async fn reconcile_assemble(
+    state: &AppState,
+    job: &mut movie::MovieJob,
+) -> Result<(), AppError> {
     let scenes = parse_scenes(job)?;
     let op = storage::operator(state)?;
     let mut clips = Vec::with_capacity(scenes.len());
     for scene in &scenes {
         let Some(file_id) = scene.video_file_id else {
             job.status = "failed".into();
-            job.error = Some(format!("scene {} is missing its rendered clip", scene.index + 1));
+            job.error = Some(format!(
+                "scene {} is missing its rendered clip",
+                scene.index + 1
+            ));
             return movie::update_job_state(&state.db, job).await;
         };
         let file = image_generation::get_image_file(&state.db, file_id, job.user_id)

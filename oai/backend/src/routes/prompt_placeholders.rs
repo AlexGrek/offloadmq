@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::{Path, State},
     http::StatusCode,
-    Json,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{db::prompt_placeholders, error::AppError, middleware::AuthenticatedUser, state::AppState};
+use crate::{
+    db::prompt_placeholders, error::AppError, middleware::AuthenticatedUser, state::AppState,
+};
 
 #[derive(Serialize)]
 pub struct PromptPlaceholderItem {
@@ -32,7 +34,8 @@ fn to_item(m: prompt_placeholders::Placeholder) -> Result<PromptPlaceholderItem,
 }
 
 fn parse_id(id: &str) -> Result<i64, AppError> {
-    id.parse().map_err(|_| AppError::BadRequest("invalid id".into()))
+    id.parse()
+        .map_err(|_| AppError::BadRequest("invalid id".into()))
 }
 
 /// `GET /api/prompt-placeholders` — the caller's custom placeholders.

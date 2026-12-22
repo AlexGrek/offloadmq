@@ -66,7 +66,10 @@ pub async fn jwt_auth_middleware(
 ) -> Result<Response, AppError> {
     let (mut parts, body) = req.into_parts();
     let token = extract_jwt_token(&parts).ok_or(AppError::Unauthorized)?;
-    let claims = state.auth.decode_token(&token).map_err(|_| AppError::Unauthorized)?;
+    let claims = state
+        .auth
+        .decode_token(&token)
+        .map_err(|_| AppError::Unauthorized)?;
     parts.extensions.insert(AuthenticatedUser(claims.sub));
     Ok(next.run(Request::from_parts(parts, body)).await)
 }
@@ -78,7 +81,10 @@ pub async fn admin_auth_middleware(
 ) -> Result<Response, AppError> {
     let (mut parts, body) = req.into_parts();
     let token = extract_jwt_token(&parts).ok_or(AppError::Unauthorized)?;
-    let claims = state.auth.decode_token(&token).map_err(|_| AppError::Unauthorized)?;
+    let claims = state
+        .auth
+        .decode_token(&token)
+        .map_err(|_| AppError::Unauthorized)?;
     let user = users::find_by_id(&state.db, claims.sub)
         .await?
         .ok_or(AppError::Unauthorized)?;

@@ -22,13 +22,13 @@ use std::sync::Arc;
 
 use axum::{
     extract::{
-        ws::{Message, WebSocket},
         State, WebSocketUpgrade,
+        ws::{Message, WebSocket},
     },
     http::HeaderMap,
     response::IntoResponse,
 };
-use futures::{stream::SplitSink, SinkExt, StreamExt};
+use futures::{SinkExt, StreamExt, stream::SplitSink};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -72,7 +72,11 @@ pub async fn task_watch_handler(
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 enum ClientFrame {
     Track { req_id: String, tasks: Vec<TaskId> },
     Untrack { req_id: String, tasks: Vec<TaskId> },
@@ -81,7 +85,11 @@ enum ClientFrame {
 }
 
 #[derive(Debug, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 enum ServerFrame<'a> {
     Hello {
         protocol: u32,
@@ -315,7 +323,10 @@ async fn send_frame(
     let Ok(payload) = serde_json::to_string(frame) else {
         return Err(());
     };
-    sender.send(Message::Text(payload.into())).await.map_err(|_| ())
+    sender
+        .send(Message::Text(payload.into()))
+        .await
+        .map_err(|_| ())
 }
 
 /// Read every tracked task's current state, diff against `sent`, and return
@@ -434,7 +445,9 @@ async fn diff_tick(
                 None
             },
             output: output_now_present.then(|| current.output.clone()).flatten(),
-            typical_runtime_seconds: runtime_changed.then_some(current.typical_runtime_seconds).flatten(),
+            typical_runtime_seconds: runtime_changed
+                .then_some(current.typical_runtime_seconds)
+                .flatten(),
             missing: false,
             ..Default::default()
         });

@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::AppError;
 
-use super::subprocess::{blocking, run_gated, TempFile};
+use super::subprocess::{TempFile, blocking, run_gated};
 
 pub const MAX_IMAGE_EDGE: u32 = 1920;
 /// Longest edge kept for image-generation outputs. Higher than [`MAX_IMAGE_EDGE`] so the
@@ -230,7 +230,11 @@ pub fn process_cutout(bytes: Vec<u8>) -> Result<ProcessedImage, AppError> {
         return Err(AppError::BadRequest("cutout exceeds 32MB limit".into()));
     }
 
-    let suffix = if content_type == "image/png" { ".png" } else { ".webp" };
+    let suffix = if content_type == "image/png" {
+        ".png"
+    } else {
+        ".webp"
+    };
     let input = TempFile::write(&bytes, suffix)?;
     let width = vips_header_dim(&input.0, "width")?;
     let height = vips_header_dim(&input.0, "height")?;
@@ -317,7 +321,8 @@ pub fn jpeg_filename(name: &str) -> String {
     let name = name.trim();
     let stem = match name.rsplit_once('.') {
         Some((stem, ext))
-            if !stem.is_empty() && IMAGE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) =>
+            if !stem.is_empty()
+                && IMAGE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) =>
         {
             stem
         }
@@ -421,7 +426,13 @@ pub async fn process_generated_image_async(
     exif_source: Option<Vec<u8>>,
 ) -> Result<ProcessedImage, AppError> {
     blocking(move || {
-        process_generated_image(bytes, content_type_hint, &prompt, max_edge, exif_source.as_ref())
+        process_generated_image(
+            bytes,
+            content_type_hint,
+            &prompt,
+            max_edge,
+            exif_source.as_ref(),
+        )
     })
     .await
 }
@@ -440,7 +451,11 @@ pub async fn thumbnail_from_main_jpeg_async(bytes: Vec<u8>) -> Result<Vec<u8>, A
 }
 
 /// Async [`downscaled_jpeg`].
-pub async fn downscaled_jpeg_async(bytes: Vec<u8>, max_edge: u32, quality: u8) -> Result<Vec<u8>, AppError> {
+pub async fn downscaled_jpeg_async(
+    bytes: Vec<u8>,
+    max_edge: u32,
+    quality: u8,
+) -> Result<Vec<u8>, AppError> {
     blocking(move || downscaled_jpeg(&bytes, max_edge, quality)).await
 }
 
@@ -468,7 +483,11 @@ fn is_jpeg_magic(bytes: &[u8]) -> bool {
 /// box (aspect preserved, never upscaled) and encoding as JPEG at `quality` with all
 /// metadata stripped. Returns the encoded bytes plus the output's actual dimensions,
 /// read back via a header-only `vipsheader` call (no full pixel decode).
-fn vips_thumbnail(input: &Path, max_edge: u32, quality: u8) -> Result<(Vec<u8>, u32, u32), AppError> {
+fn vips_thumbnail(
+    input: &Path,
+    max_edge: u32,
+    quality: u8,
+) -> Result<(Vec<u8>, u32, u32), AppError> {
     let out = TempFile::new(".jpg");
     let size = format!("{max_edge}x{max_edge}>");
     let out_arg = format!("{}[Q={quality},strip]", out.0.display());
@@ -544,8 +563,7 @@ fn embed_prompt_exif(jpeg: &mut Vec<u8>, prompt: &str) -> Result<(), AppError> {
     let _ = Metadata::clear_app13_segment(jpeg, file_type);
 
     let description = truncate_exif_text(prompt, EXIF_DESCRIPTION_MAX_CHARS);
-    let mut metadata =
-        Metadata::new_from_vec(jpeg, file_type).unwrap_or_else(|_| Metadata::new());
+    let mut metadata = Metadata::new_from_vec(jpeg, file_type).unwrap_or_else(|_| Metadata::new());
     metadata.set_tag(ExifTag::ImageDescription(description));
     metadata
         .write_to_vec(jpeg, file_type)
@@ -596,7 +614,9 @@ impl CarriedExif {
         use little_exif::{filetype::FileExtension, metadata::Metadata};
 
         if !is_jpeg_magic(jpeg) {
-            return Err(AppError::Internal("CarriedExif applied to non-JPEG bytes".into()));
+            return Err(AppError::Internal(
+                "CarriedExif applied to non-JPEG bytes".into(),
+            ));
         }
         let mut candidate = jpeg.clone();
         let mut merged = Metadata::new_from_vec(&candidate, FileExtension::JPEG)
@@ -666,9 +686,8 @@ mod tests {
     use image::{ExtendedColorType, ImageBuffer, ImageEncoder, Rgb};
 
     fn tiny_png() -> Vec<u8> {
-        let img: ImageBuffer<Rgb<u8>, Vec<u8>> = ImageBuffer::from_fn(8, 8, |x, y| {
-            Rgb([(x * 30) as u8, (y * 30) as u8, 128])
-        });
+        let img: ImageBuffer<Rgb<u8>, Vec<u8>> =
+            ImageBuffer::from_fn(8, 8, |x, y| Rgb([(x * 30) as u8, (y * 30) as u8, 128]));
         let mut buf = Vec::new();
         image::codecs::png::PngEncoder::new(&mut buf)
             .write_image(img.as_raw(), 8, 8, ExtendedColorType::Rgb8)
@@ -681,7 +700,10 @@ mod tests {
         let webp = [b"RIFF".as_slice(), &[0, 0, 0, 0], b"WEBPVP8 "].concat();
         assert_eq!(sniff_image_content_type(&tiny_png()), "image/png");
         assert_eq!(sniff_image_content_type(&webp), "image/webp");
-        assert_eq!(sniff_image_content_type(&[0xFF, 0xD8, 0xFF, 0xE0]), "image/jpeg");
+        assert_eq!(
+            sniff_image_content_type(&[0xFF, 0xD8, 0xFF, 0xE0]),
+            "image/jpeg"
+        );
         // A truncated RIFF header must not index out of bounds.
         assert_eq!(sniff_image_content_type(b"RIFF"), "image/jpeg");
         assert_eq!(sniff_image_content_type(&[]), "image/jpeg");
@@ -750,7 +772,9 @@ mod tests {
         if let Some(d) = description {
             metadata.set_tag(ExifTag::ImageDescription(d.to_string()));
         }
-        metadata.write_to_vec(&mut jpeg, FileExtension::JPEG).unwrap();
+        metadata
+            .write_to_vec(&mut jpeg, FileExtension::JPEG)
+            .unwrap();
         jpeg
     }
 
@@ -766,12 +790,26 @@ mod tests {
     #[test]
     fn upload_keeps_content_exif_but_not_orientation() {
         let original = jpeg_with_exif("ACME", Some("a lighthouse at dusk"));
-        assert!(exif_orientation_int(&original).is_some(), "fixture must carry orientation");
+        assert!(
+            exif_orientation_int(&original).is_some(),
+            "fixture must carry orientation"
+        );
         let out = process_upload(original, Some("image/jpeg".into())).unwrap();
         assert!(out.reencoded);
-        assert!(exif_string(&out.bytes, exif::Tag::Make).unwrap().contains("ACME"));
-        assert!(exif_image_description(&out.bytes).unwrap().contains("a lighthouse at dusk"));
-        assert!(exif_orientation_int(&out.bytes).is_none(), "orientation is baked into pixels");
+        assert!(
+            exif_string(&out.bytes, exif::Tag::Make)
+                .unwrap()
+                .contains("ACME")
+        );
+        assert!(
+            exif_image_description(&out.bytes)
+                .unwrap()
+                .contains("a lighthouse at dusk")
+        );
+        assert!(
+            exif_orientation_int(&out.bytes).is_none(),
+            "orientation is baked into pixels"
+        );
         assert_eq!(out.sha256, sha256_hex(&out.bytes));
     }
 
@@ -805,9 +843,17 @@ mod tests {
             Some(&source),
         )
         .unwrap();
-        assert!(exif_string(&out.bytes, exif::Tag::Make).unwrap().contains("ACME"));
+        assert!(
+            exif_string(&out.bytes, exif::Tag::Make)
+                .unwrap()
+                .contains("ACME")
+        );
         // The original's description wins over the tool's name.
-        assert!(exif_image_description(&out.bytes).unwrap().contains("a lighthouse at dusk"));
+        assert!(
+            exif_image_description(&out.bytes)
+                .unwrap()
+                .contains("a lighthouse at dusk")
+        );
         assert!(exif_orientation_int(&out.bytes).is_none());
         assert_eq!(out.sha256, sha256_hex(&out.bytes));
     }
@@ -823,8 +869,16 @@ mod tests {
             Some(&source),
         )
         .unwrap();
-        assert!(exif_string(&out.bytes, exif::Tag::Make).unwrap().contains("ACME"));
-        assert!(exif_image_description(&out.bytes).unwrap().contains("img-utils.depth"));
+        assert!(
+            exif_string(&out.bytes, exif::Tag::Make)
+                .unwrap()
+                .contains("ACME")
+        );
+        assert!(
+            exif_image_description(&out.bytes)
+                .unwrap()
+                .contains("img-utils.depth")
+        );
     }
 
     fn wide_jpeg(width: u32, height: u32) -> Vec<u8> {

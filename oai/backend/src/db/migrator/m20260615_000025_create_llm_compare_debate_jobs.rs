@@ -22,7 +22,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(LlmCompareJobs::UserId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(LlmCompareJobs::UserId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(LlmCompareJobs::CreatedAt)
                             .timestamp_with_time_zone()
@@ -91,7 +95,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(LlmDebateJobs::UserId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(LlmDebateJobs::UserId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(LlmDebateJobs::CreatedAt)
                             .timestamp_with_time_zone()
@@ -114,7 +122,11 @@ impl MigrationTrait for Migration {
                     .col(ColumnDef::new(LlmDebateJobs::ModelB).text().not_null())
                     .col(ColumnDef::new(LlmDebateJobs::SystemA).text().not_null())
                     .col(ColumnDef::new(LlmDebateJobs::SystemB).text().not_null())
-                    .col(ColumnDef::new(LlmDebateJobs::InitialPrompt).text().not_null())
+                    .col(
+                        ColumnDef::new(LlmDebateJobs::InitialPrompt)
+                            .text()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(LlmDebateJobs::RefereeEnabled)
                             .boolean()

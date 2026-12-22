@@ -69,7 +69,11 @@ impl MigrationTrait for Migration {
                     .col(ColumnDef::new(MovieJobs::VideoCapability).text().not_null())
                     .col(ColumnDef::new(MovieJobs::DirectorSystem).text().not_null())
                     .col(ColumnDef::new(MovieJobs::SceneSystem).text().not_null())
-                    .col(ColumnDef::new(MovieJobs::InitialImageId).big_integer().null())
+                    .col(
+                        ColumnDef::new(MovieJobs::InitialImageId)
+                            .big_integer()
+                            .null(),
+                    )
                     .col(
                         ColumnDef::new(MovieJobs::Phase)
                             .text()

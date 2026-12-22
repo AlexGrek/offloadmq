@@ -16,8 +16,6 @@ pub fn spawn(state: Arc<AppState>) {
             default_tick_secs: 10,
             default_batch_size: 20,
         },
-        |state, batch| async move {
-            nude_detect::run_background_reconcile_pass(&state, batch).await
-        },
+        |state, batch| async move { nude_detect::run_background_reconcile_pass(&state, batch).await },
     );
 }

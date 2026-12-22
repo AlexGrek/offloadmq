@@ -236,7 +236,8 @@ pub async fn upload_input_image(
 ) -> Result<impl IntoResponse, AppError> {
     let (filename, bytes, content_type) = read_upload(multipart).await?;
     let file =
-        image_jobs::upload_image(&state, user_id, filename, bytes, content_type, options.kind).await?;
+        image_jobs::upload_image(&state, user_id, filename, bytes, content_type, options.kind)
+            .await?;
     Ok((
         StatusCode::CREATED,
         Json(UploadResponse {

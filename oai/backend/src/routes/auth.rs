@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
 
 use crate::{db::users, error::AppError, middleware::AuthenticatedUser, state::AppState};
@@ -39,7 +39,10 @@ pub async fn register(
     let id = state.next_id();
     let user = users::create(&state.db, id, &req.login, Some(hash), None).await?;
     let token = state.auth.create_token(user.id)?;
-    Ok(Json(AuthResponse { token, user_id: user.id }))
+    Ok(Json(AuthResponse {
+        token,
+        user_id: user.id,
+    }))
 }
 
 pub async fn login(
@@ -59,7 +62,10 @@ pub async fn login(
         return Err(AppError::Unauthorized);
     }
     let token = state.auth.create_token(user.id)?;
-    Ok(Json(AuthResponse { token, user_id: user.id }))
+    Ok(Json(AuthResponse {
+        token,
+        user_id: user.id,
+    }))
 }
 
 #[derive(Serialize)]
@@ -73,9 +79,14 @@ pub async fn me(
     State(state): State<Arc<AppState>>,
     AuthenticatedUser(user_id): AuthenticatedUser,
 ) -> Result<Json<MeResponse>, AppError> {
-    let user = users::find_by_id(&state.db, user_id).await?.ok_or(AppError::NotFound)?;
+    let user = users::find_by_id(&state.db, user_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
     let prompt_defaults = crate::db::prompt_defaults::get(&state.db, user_id).await?;
-    Ok(Json(MeResponse { user, prompt_defaults }))
+    Ok(Json(MeResponse {
+        user,
+        prompt_defaults,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -102,13 +113,14 @@ pub async fn change_password(
     let user = users::find_by_id(&state.db, user_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let hash = user
-        .password_hash
-        .clone()
-        .ok_or(AppError::BadRequest(
-            "This account has no password set; sign in with your linked provider".into(),
-        ))?;
-    if !state.auth.verify_password(req.current_password, hash).await? {
+    let hash = user.password_hash.clone().ok_or(AppError::BadRequest(
+        "This account has no password set; sign in with your linked provider".into(),
+    ))?;
+    if !state
+        .auth
+        .verify_password(req.current_password, hash)
+        .await?
+    {
         return Err(AppError::Unauthorized);
     }
     let new_hash = state.auth.hash_password(req.new_password).await?;

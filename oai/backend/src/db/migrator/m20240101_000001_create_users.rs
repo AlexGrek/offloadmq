@@ -29,11 +29,7 @@ impl MigrationTrait for Migration {
                             .unique_key(),
                     )
                     .col(ColumnDef::new(Users::PasswordHash).string_len(255))
-                    .col(
-                        ColumnDef::new(Users::GoogleId)
-                            .string_len(255)
-                            .unique_key(),
-                    )
+                    .col(ColumnDef::new(Users::GoogleId).string_len(255).unique_key())
                     .col(
                         ColumnDef::new(Users::CreatedAt)
                             .timestamp_with_time_zone()

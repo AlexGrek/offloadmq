@@ -1,18 +1,20 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::{Path, State},
     http::{HeaderValue, StatusCode},
     response::IntoResponse,
-    Json,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    db::{entities::music_generation_jobs::Entity as MusicJobEntity, music_generation, offload_jobs},
+    db::{
+        entities::music_generation_jobs::Entity as MusicJobEntity, music_generation, offload_jobs,
+    },
     error::AppError,
     middleware::AuthenticatedUser,
-    routes::job_common::{parse_id, CancelJobResponse, StartJobResponse},
+    routes::job_common::{CancelJobResponse, StartJobResponse, parse_id},
     services::music_generation as service,
     state::AppState,
 };
@@ -71,7 +73,10 @@ pub async fn start_job(
         },
     )
     .await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(job_id))))
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(job_id)),
+    ))
 }
 
 #[derive(Serialize)]
@@ -153,7 +158,10 @@ pub async fn retry_job(
 ) -> Result<impl IntoResponse, AppError> {
     let job_id = parse_id(&job_id_str, "job_id")?;
     let new_id = service::retry_job(&state, user_id, job_id).await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(new_id))))
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(new_id)),
+    ))
 }
 
 pub async fn delete_job(
@@ -182,7 +190,10 @@ pub async fn get_audio(
         axum::http::header::CONTENT_TYPE,
         HeaderValue::from_str(&content_type).unwrap_or(HeaderValue::from_static("audio/mpeg")),
     );
-    headers.insert(axum::http::header::CACHE_CONTROL, crate::middleware::cache::IMMUTABLE_PRIVATE);
+    headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        crate::middleware::cache::IMMUTABLE_PRIVATE,
+    );
     Ok((StatusCode::OK, headers, bytes))
 }
 

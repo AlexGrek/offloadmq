@@ -85,17 +85,32 @@ mod tests {
     // orphans every existing blob, so they are pinned here.
     #[test]
     fn stored_path_formats_are_stable() {
-        assert_eq!(main_image_path(7, MainImage::Input, 99), "users/7/images/input/99.jpg");
+        assert_eq!(
+            main_image_path(7, MainImage::Input, 99),
+            "users/7/images/input/99.jpg"
+        );
         assert_eq!(
             main_image_path(7, MainImage::Output { job_id: 5 }, 99),
             "users/7/images/output/5/99.jpg"
         );
-        assert_eq!(standalone_output_path(7, 99), "users/7/images/output/standalone/99.jpg");
+        assert_eq!(
+            standalone_output_path(7, 99),
+            "users/7/images/output/standalone/99.jpg"
+        );
         assert_eq!(thumbnail_path(7, 99), "users/7/images/thumbnails/99.jpg");
         assert_eq!(starred_image_path(7, 99), "users/7/images/starred/99.jpg");
-        assert_eq!(video_output_path(7, 5, 99, "clip.webm"), "users/7/videos/output/5/99.webm");
-        assert_eq!(video_output_path(7, 5, 99, "noext"), "users/7/videos/output/5/99.mp4");
-        assert_eq!(movie_output_path(7, 5, 99), "users/7/videos/movies/5/99.mp4");
+        assert_eq!(
+            video_output_path(7, 5, 99, "clip.webm"),
+            "users/7/videos/output/5/99.webm"
+        );
+        assert_eq!(
+            video_output_path(7, 5, 99, "noext"),
+            "users/7/videos/output/5/99.mp4"
+        );
+        assert_eq!(
+            movie_output_path(7, 5, 99),
+            "users/7/videos/movies/5/99.mp4"
+        );
     }
 }
 

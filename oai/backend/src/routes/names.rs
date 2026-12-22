@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
-use axum::{extract::{Query, State}, Json};
+use axum::{
+    Json,
+    extract::{Query, State},
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    error::AppError,
-    middleware::AuthenticatedUser,
-    services::image_job_names,
-    state::AppState,
+    error::AppError, middleware::AuthenticatedUser, services::image_job_names, state::AppState,
 };
 
 #[derive(Deserialize)]

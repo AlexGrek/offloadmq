@@ -1,17 +1,15 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::{Multipart, Path, State},
     http::{HeaderValue, StatusCode},
     response::IntoResponse,
-    Json,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    error::AppError,
-    middleware::AuthenticatedUser,
-    services::chat_attachments as service,
+    error::AppError, middleware::AuthenticatedUser, services::chat_attachments as service,
     state::AppState,
 };
 
@@ -51,7 +49,9 @@ pub async fn upload_document(
     let att = service::upload_document(&state, user_id, filename, bytes, content_type).await?;
     Ok((
         StatusCode::CREATED,
-        Json(AttachmentResponse { attachment: service::to_dto(&att) }),
+        Json(AttachmentResponse {
+            attachment: service::to_dto(&att),
+        }),
     ))
 }
 
@@ -66,7 +66,9 @@ pub async fn create_image_attachment(
     let att = service::create_image_attachment(&state, user_id, image_id).await?;
     Ok((
         StatusCode::CREATED,
-        Json(AttachmentResponse { attachment: service::to_dto(&att) }),
+        Json(AttachmentResponse {
+            attachment: service::to_dto(&att),
+        }),
     ))
 }
 
@@ -80,7 +82,9 @@ pub async fn reference_document(
     let att = service::reference_document(&state, user_id, source_id).await?;
     Ok((
         StatusCode::CREATED,
-        Json(AttachmentResponse { attachment: service::to_dto(&att) }),
+        Json(AttachmentResponse {
+            attachment: service::to_dto(&att),
+        }),
     ))
 }
 
@@ -110,8 +114,12 @@ pub async fn download_document(
         HeaderValue::from_str(&content_type)
             .unwrap_or(HeaderValue::from_static("application/octet-stream")),
     );
-    headers.insert(axum::http::header::CACHE_CONTROL, crate::middleware::cache::IMMUTABLE_PRIVATE);
-    if let Ok(disp) = HeaderValue::from_str(&format!("inline; filename=\"{}\"", sanitize(&filename)))
+    headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        crate::middleware::cache::IMMUTABLE_PRIVATE,
+    );
+    if let Ok(disp) =
+        HeaderValue::from_str(&format!("inline; filename=\"{}\"", sanitize(&filename)))
     {
         headers.insert(axum::http::header::CONTENT_DISPOSITION, disp);
     }
@@ -121,7 +129,13 @@ pub async fn download_document(
 /// Strips characters that would break a `Content-Disposition` filename.
 fn sanitize(name: &str) -> String {
     name.chars()
-        .map(|c| if c == '"' || c == '\\' || c.is_control() { '_' } else { c })
+        .map(|c| {
+            if c == '"' || c == '\\' || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect()
 }
 
@@ -148,5 +162,7 @@ async fn read_upload(mut multipart: Multipart) -> Result<(String, Vec<u8>, Strin
             .map_err(|e| AppError::BadRequest(format!("multipart field read error: {e}")))?;
         return Ok((filename, bytes.to_vec(), content_type));
     }
-    Err(AppError::BadRequest("missing multipart field `file`".into()))
+    Err(AppError::BadRequest(
+        "missing multipart field `file`".into(),
+    ))
 }

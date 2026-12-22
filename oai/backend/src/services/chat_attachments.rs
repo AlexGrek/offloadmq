@@ -221,9 +221,9 @@ pub async fn stage_into_bucket(
     for att in attachments {
         let (bytes, content_type, filename) = match att.kind.as_str() {
             "image" => {
-                let image_id = att
-                    .image_file_id
-                    .ok_or_else(|| AppError::Internal("image attachment missing image id".into()))?;
+                let image_id = att.image_file_id.ok_or_else(|| {
+                    AppError::Internal("image attachment missing image id".into())
+                })?;
                 let image = image_generation::get_image_file(&state.db, image_id, att.user_id)
                     .await?
                     .ok_or(AppError::NotFound)?;
@@ -239,7 +239,9 @@ pub async fn stage_into_bucket(
                 (bytes, att.content_type.clone(), att.filename.clone())
             }
             other => {
-                return Err(AppError::Internal(format!("unknown attachment kind: {other}")));
+                return Err(AppError::Internal(format!(
+                    "unknown attachment kind: {other}"
+                )));
             }
         };
         img_client

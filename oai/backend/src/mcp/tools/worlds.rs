@@ -14,7 +14,10 @@ use crate::{
     offload::{LlmCapabilityInfo, task_status::is_terminal},
     services::{
         image_processing, storage,
-        worlds::{self, MIRROR_CAPABILITY, PANO360_CAPABILITY, SHARP_CAPABILITY, SPLAT_CAPABILITY, ShareLink},
+        worlds::{
+            self, MIRROR_CAPABILITY, PANO360_CAPABILITY, SHARP_CAPABILITY, SPLAT_CAPABILITY,
+            ShareLink,
+        },
     },
 };
 
@@ -190,7 +193,9 @@ fn about(base: &str) -> &'static str {
         SHARP_CAPABILITY => "Apple SHARP: solid and metric, perspective pictures only",
         SPLAT_CAPABILITY => "Lotus depth: fast, handles 2:1 360° panoramas",
         PANO360_CAPABILITY => "WorldGen: paints any picture out to a full 360° world (slowest)",
-        MIRROR_CAPABILITY => "WorldMirror 2.0 (experimental): gaps open behind objects when leaning; not licensed in the EU, UK or South Korea",
+        MIRROR_CAPABILITY => {
+            "WorldMirror 2.0 (experimental): gaps open behind objects when leaning; not licensed in the EU, UK or South Korea"
+        }
         _ => "3D world generator",
     }
 }
@@ -198,7 +203,10 @@ fn about(base: &str) -> &'static str {
 fn model_line(c: &LlmCapabilityInfo) -> String {
     let mut line = format!("- {} — {}", c.base, about(&c.base));
     if c.usage_count > 0 {
-        line.push_str(&format!(", used in {} of your last 20 worlds", c.usage_count));
+        line.push_str(&format!(
+            ", used in {} of your last 20 worlds",
+            c.usage_count
+        ));
     }
     line
 }
@@ -262,7 +270,9 @@ async fn wait_for_jobs(ctx: &ToolContext, job_ids: &[i64], wait: Duration) {
 }
 
 fn result_of(job: &WorldJob) -> Option<Value> {
-    job.result_json.as_deref().and_then(|s| serde_json::from_str(s).ok())
+    job.result_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str(s).ok())
 }
 
 /// `perspective, 1.18 M splats, 63.0 MiB` — what a completed job produced.
@@ -270,7 +280,14 @@ fn describe_result(job: &WorldJob) -> String {
     let mut parts = Vec::new();
     let result = result_of(job).unwrap_or_default();
     if let Some(mode) = result["mode"].as_str() {
-        parts.push(if mode == "pano" { "360° panorama" } else { "perspective" }.to_string());
+        parts.push(
+            if mode == "pano" {
+                "360° panorama"
+            } else {
+                "perspective"
+            }
+            .to_string(),
+        );
     }
     if let Some(n) = result["splat_count"].as_u64() {
         parts.push(format!("{:.2} M splats", n as f64 / 1e6));
@@ -336,7 +353,9 @@ fn job_json(job: &WorldJob, link: Option<&ShareLink>) -> Value {
 async fn preview_jpeg(ctx: &ToolContext, job: &WorldJob) -> Option<Vec<u8>> {
     let path = job.preview_path.as_deref()?;
     let op = storage::operator(&ctx.state).log_warn("mcp world preview storage")?;
-    let png = storage::read(op, path).await.log_warn("mcp world preview read")?;
+    let png = storage::read(op, path)
+        .await
+        .log_warn("mcp world preview read")?;
     image_processing::downscaled_jpeg_async(png, PREVIEW_EDGE, PREVIEW_QUALITY)
         .await
         .log_warn("mcp world preview downscale")
@@ -375,9 +394,7 @@ async fn render_job(
         );
     }
     let mut out = ToolOutput::text(lines.join("\n"));
-    if preview
-        && let Some(jpeg) = preview_jpeg(ctx, &job).await
-    {
+    if preview && let Some(jpeg) = preview_jpeg(ctx, &job).await {
         out.push_jpeg(&jpeg);
     }
     out.set_structured(job_json(&job, link.as_ref()));
@@ -400,7 +417,13 @@ async fn get_job(ctx: &ToolContext, a: GetJobArgs) -> Result<ToolOutput, AppErro
     // Ownership check first, so an unknown ID is a clean "not found".
     worlds::get_user_job(&ctx.state, ctx.user_id, a.job_id.0).await?;
     wait_for_jobs(ctx, &[a.job_id.0], wait).await;
-    render_job(ctx, a.job_id.0, Vec::new(), a.include_previews.unwrap_or(true)).await
+    render_job(
+        ctx,
+        a.job_id.0,
+        Vec::new(),
+        a.include_previews.unwrap_or(true),
+    )
+    .await
 }
 
 #[derive(Deserialize)]
@@ -437,10 +460,18 @@ async fn list_jobs(ctx: &ToolContext, a: ListJobsArgs) -> Result<ToolOutput, App
     }
     let lines: Vec<String> = kept
         .iter()
-        .map(|j| format!("{} | {}", j.created_at.format("%Y-%m-%d %H:%M"), job_line(j)))
+        .map(|j| {
+            format!(
+                "{} | {}",
+                j.created_at.format("%Y-%m-%d %H:%M"),
+                job_line(j)
+            )
+        })
         .collect();
     let mut out = ToolOutput::text(lines.join("\n"));
-    out.set_structured(json!({ "jobs": kept.iter().map(|j| job_json(j, None)).collect::<Vec<_>>() }));
+    out.set_structured(
+        json!({ "jobs": kept.iter().map(|j| job_json(j, None)).collect::<Vec<_>>() }),
+    );
     Ok(out)
 }
 
@@ -531,7 +562,12 @@ mod tests {
         .unwrap();
         assert_eq!(a.image_id, Id(42));
         assert_eq!(
-            (a.params.pitch, a.params.max_width, a.params.prompt.as_deref(), a.params.mode),
+            (
+                a.params.pitch,
+                a.params.max_width,
+                a.params.prompt.as_deref(),
+                a.params.mode
+            ),
             (Some(-15.0), Some(2048), Some("a shrine"), None)
         );
         assert!(serde_json::from_value::<GenerateArgs>(json!({})).is_err());
@@ -544,7 +580,10 @@ mod tests {
         for d in &defs {
             assert!(handles(d["name"].as_str().unwrap()));
         }
-        let del = defs.iter().find(|d| d["name"] == "delete_world_jobs").unwrap();
+        let del = defs
+            .iter()
+            .find(|d| d["name"] == "delete_world_jobs")
+            .unwrap();
         assert_eq!(del["annotations"]["destructiveHint"], true);
     }
 }

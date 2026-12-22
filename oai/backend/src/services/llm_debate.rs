@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     db::llm_debate,
     error::AppError,
-    offload::{base_capability, task_status, ChatMessage, OffloadClient, TaskId},
+    offload::{ChatMessage, OffloadClient, TaskId, base_capability, task_status},
     services::{llm_text_capabilities, offload_factory, offload_job::CancelOutcome},
     state::AppState,
     ws::events::ServerEvent,
@@ -92,7 +92,10 @@ pub async fn list_capabilities_ws(
 ) {
     match list_capabilities(state).await {
         Ok(capabilities) => {
-            let _ = tx.send(ServerEvent::Capabilities { req_id, capabilities });
+            let _ = tx.send(ServerEvent::Capabilities {
+                req_id,
+                capabilities,
+            });
         }
         Err(e) => send_ws_error(tx, Some(&req_id), &e.to_string()),
     }
@@ -196,11 +199,13 @@ fn normalize_capability(model: &str) -> String {
 }
 
 fn parse_messages(json: &str) -> Result<Vec<DebateMessage>, AppError> {
-    serde_json::from_str(json).map_err(|e| AppError::Internal(format!("invalid messages_json: {e}")))
+    serde_json::from_str(json)
+        .map_err(|e| AppError::Internal(format!("invalid messages_json: {e}")))
 }
 
 fn serialize_messages(messages: &[DebateMessage]) -> Result<String, AppError> {
-    serde_json::to_string(messages).map_err(|e| AppError::Internal(format!("serialize messages: {e}")))
+    serde_json::to_string(messages)
+        .map_err(|e| AppError::Internal(format!("serialize messages: {e}")))
 }
 
 fn build_debate_messages(
@@ -217,7 +222,11 @@ fn build_debate_messages(
         if msg.side == "REF" {
             continue;
         }
-        let role = if msg.side == side { "assistant" } else { "user" };
+        let role = if msg.side == side {
+            "assistant"
+        } else {
+            "user"
+        };
         out.push(ChatMessage {
             role: role.into(),
             content: msg.content.clone(),
@@ -266,10 +275,7 @@ fn system_for_side<'a>(job: &'a llm_debate::LlmDebateJob, side: &str) -> &'a str
     match side {
         "A" => job.system_a.as_str(),
         "B" => job.system_b.as_str(),
-        "REF" => job
-            .system_ref
-            .as_deref()
-            .unwrap_or(DEFAULT_REFEREE_SYSTEM),
+        "REF" => job.system_ref.as_deref().unwrap_or(DEFAULT_REFEREE_SYSTEM),
         _ => "",
     }
 }
@@ -312,7 +318,10 @@ async fn submit_turn(
     Ok(())
 }
 
-async fn reconcile_job(state: &AppState, job: &mut llm_debate::LlmDebateJob) -> Result<(), AppError> {
+async fn reconcile_job(
+    state: &AppState,
+    job: &mut llm_debate::LlmDebateJob,
+) -> Result<(), AppError> {
     if task_status::is_terminal(&job.status) {
         return Ok(());
     }
@@ -386,8 +395,10 @@ async fn reconcile_job(state: &AppState, job: &mut llm_debate::LlmDebateJob) -> 
                         submit_turn(state, &client, job, "REF", "", &messages).await?;
                     } else {
                         let next_side = if side == "A" { "B" } else { "A" };
-                        let last_content = messages.last().map(|m| m.content.as_str()).unwrap_or("");
-                        submit_turn(state, &client, job, next_side, last_content, &messages).await?;
+                        let last_content =
+                            messages.last().map(|m| m.content.as_str()).unwrap_or("");
+                        submit_turn(state, &client, job, next_side, last_content, &messages)
+                            .await?;
                     }
                 }
             }
@@ -436,16 +447,19 @@ pub async fn start_job(
     let model_a = normalize_capability(&req.model_a);
     let model_b = normalize_capability(&req.model_b);
     if model_a == "llm." || model_b == "llm." {
-        return Err(AppError::BadRequest("model_a and model_b are required".into()));
+        return Err(AppError::BadRequest(
+            "model_a and model_b are required".into(),
+        ));
     }
     if model_a == model_b {
-        return Err(AppError::BadRequest("model_a and model_b must differ".into()));
+        return Err(AppError::BadRequest(
+            "model_a and model_b must differ".into(),
+        ));
     }
     if req.referee_enabled {
-        let model_ref = req
-            .model_ref
-            .as_deref()
-            .ok_or_else(|| AppError::BadRequest("model_ref is required when referee is enabled".into()))?;
+        let model_ref = req.model_ref.as_deref().ok_or_else(|| {
+            AppError::BadRequest("model_ref is required when referee is enabled".into())
+        })?;
         if normalize_capability(model_ref) == "llm." {
             return Err(AppError::BadRequest("invalid referee model".into()));
         }
@@ -457,16 +471,12 @@ pub async fn start_job(
         .map(|m| normalize_capability(m))
         .filter(|_| req.referee_enabled);
     let system_ref = if req.referee_enabled {
-        req.system_ref
-            .as_deref()
-            .or(Some(DEFAULT_REFEREE_SYSTEM))
+        req.system_ref.as_deref().or(Some(DEFAULT_REFEREE_SYSTEM))
     } else {
         None
     };
     let command_ref = if req.referee_enabled {
-        req.command_ref
-            .as_deref()
-            .or(Some(DEFAULT_REFEREE_COMMAND))
+        req.command_ref.as_deref().or(Some(DEFAULT_REFEREE_COMMAND))
     } else {
         None
     };
@@ -632,10 +642,7 @@ fn job_fingerprint(job: &llm_debate::LlmDebateJob) -> JobFingerprint {
 /// through several no-op phases can't loop indefinitely within one pass.
 const MAX_DRAIN_STEPS: u32 = 8;
 
-pub async fn run_background_reconcile_pass(
-    state: &AppState,
-    batch: u64,
-) -> Result<(), AppError> {
+pub async fn run_background_reconcile_pass(state: &AppState, batch: u64) -> Result<(), AppError> {
     let jobs = llm_debate::list_inflight_jobs(&state.db, batch).await?;
     for mut job in jobs {
         let job_id = job.id;

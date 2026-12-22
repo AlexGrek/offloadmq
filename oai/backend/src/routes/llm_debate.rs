@@ -1,17 +1,17 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::{Path, State},
     http::StatusCode,
     response::IntoResponse,
-    Json,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
     error::AppError,
     middleware::AuthenticatedUser,
-    routes::job_common::{parse_id, CancelJobResponse, StartJobResponse},
+    routes::job_common::{CancelJobResponse, StartJobResponse, parse_id},
     services::llm_debate as service,
     state::AppState,
 };
@@ -59,20 +59,40 @@ pub async fn start_job(
     let referee_enabled = req.referee_enabled.unwrap_or(false);
 
     if !system_a.trim().is_empty() {
-        crate::services::prompt_usage::note_use(&state, user_id, "llm-debate-system-a", system_a).await;
+        crate::services::prompt_usage::note_use(&state, user_id, "llm-debate-system-a", system_a)
+            .await;
     }
     if !system_b.trim().is_empty() {
-        crate::services::prompt_usage::note_use(&state, user_id, "llm-debate-system-b", system_b).await;
+        crate::services::prompt_usage::note_use(&state, user_id, "llm-debate-system-b", system_b)
+            .await;
     }
     if !req.initial_prompt.trim().is_empty() {
-        crate::services::prompt_usage::note_use(&state, user_id, "llm-debate-initial", &req.initial_prompt).await;
+        crate::services::prompt_usage::note_use(
+            &state,
+            user_id,
+            "llm-debate-initial",
+            &req.initial_prompt,
+        )
+        .await;
     }
     if referee_enabled {
         if let Some(s) = req.system_ref.as_deref().filter(|t| !t.trim().is_empty()) {
-            crate::services::prompt_usage::note_use(&state, user_id, "llm-debate-referee-system", s).await;
+            crate::services::prompt_usage::note_use(
+                &state,
+                user_id,
+                "llm-debate-referee-system",
+                s,
+            )
+            .await;
         }
         if let Some(c) = req.command_ref.as_deref().filter(|t| !t.trim().is_empty()) {
-            crate::services::prompt_usage::note_use(&state, user_id, "llm-debate-referee-command", c).await;
+            crate::services::prompt_usage::note_use(
+                &state,
+                user_id,
+                "llm-debate-referee-command",
+                c,
+            )
+            .await;
         }
     }
 
@@ -93,7 +113,10 @@ pub async fn start_job(
         },
     )
     .await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(job_id))))
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(job_id)),
+    ))
 }
 
 pub type JobDetailsResponse = service::DebateJobView;
@@ -147,7 +170,10 @@ pub async fn retry_job(
 ) -> Result<impl IntoResponse, AppError> {
     let job_id = parse_id(&job_id_str, "job_id")?;
     let new_id = service::retry_job(&state, user_id, job_id).await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(new_id))))
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(new_id)),
+    ))
 }
 
 pub async fn delete_job(

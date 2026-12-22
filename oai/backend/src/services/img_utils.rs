@@ -31,7 +31,9 @@ use crate::{
     error::AppError,
     offload::task_status::{self, NormalizedPoll, OffloadPoller},
     services::{
-        image_jobs, image_pipeline_params::ImagePipelineParams, image_processing,
+        image_jobs,
+        image_pipeline_params::ImagePipelineParams,
+        image_processing,
         image_resize::ResizeOptions,
         offload_factory,
         offload_job::{self, CancelOutcome, JobReconciler},
@@ -368,10 +370,21 @@ pub async fn list_capabilities(state: &AppState) -> Result<Vec<ImgUtilCapability
         .all(&state.db)
         .await?;
     // (online now, last seen) per base capability.
-    let live: HashSet<&str> = online.iter().map(|s| crate::offload::base_capability(s)).collect();
+    let live: HashSet<&str> = online
+        .iter()
+        .map(|s| crate::offload::base_capability(s))
+        .collect();
     let seen: HashMap<String, (bool, String)> = rows
         .iter()
-        .map(|r| (r.base.clone(), (live.contains(r.base.as_str()), r.last_available_at.to_rfc3339())))
+        .map(|r| {
+            (
+                r.base.clone(),
+                (
+                    live.contains(r.base.as_str()),
+                    r.last_available_at.to_rfc3339(),
+                ),
+            )
+        })
         .collect();
     let availability = |base: &str| seen.get(base).cloned().unwrap_or_default();
     let raw: Vec<String> = rows.into_iter().map(|row| row.raw).collect();
@@ -429,13 +442,19 @@ pub async fn list_capabilities(state: &AppState) -> Result<Vec<ImgUtilCapability
 /// [`list_capabilities`] plus how often this user ran each upscaler lately — as an
 /// Image Tools job or as the upscale stage of an image generation — for the picker's
 /// "most used first" order.
-pub async fn list_capabilities_for_user(state: &AppState, user_id: i64) -> Result<Vec<ImgUtilCapability>, AppError> {
+pub async fn list_capabilities_for_user(
+    state: &AppState,
+    user_id: i64,
+) -> Result<Vec<ImgUtilCapability>, AppError> {
     let mut caps = list_capabilities(state).await?;
     let mut runs = img_utils::recent_upscale_runs(&state.db, user_id, USAGE_HISTORY_RUNS).await?;
     for (at, json) in
         image_generation::recent_upscaled_job_params(&state.db, user_id, USAGE_HISTORY_RUNS).await?
     {
-        if let Some(u) = ImagePipelineParams::from_json(&json).ok().and_then(|p| p.upscale) {
+        if let Some(u) = ImagePipelineParams::from_json(&json)
+            .ok()
+            .and_then(|p| p.upscale)
+        {
             runs.push((at, u.capability, u.workflow));
         }
     }
@@ -835,7 +854,13 @@ mod tests {
             upscale_usage: BTreeMap::new(),
         }];
         let start = chrono::Utc::now().fixed_offset();
-        let run = |minutes, cap: &str| (start + chrono::Duration::minutes(minutes), cap.to_string(), "upscale".to_string());
+        let run = |minutes, cap: &str| {
+            (
+                start + chrono::Duration::minutes(minutes),
+                cap.to_string(),
+                "upscale".to_string(),
+            )
+        };
         // 15 old runs listed first, then 10 newer ones from the other source.
         let mut runs: Vec<_> = (0..15).map(|i| run(i, "img-utils.a")).collect();
         runs.extend((100..110).map(|i| run(i, "img-utils.gone")));

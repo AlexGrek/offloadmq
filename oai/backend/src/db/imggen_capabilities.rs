@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::Utc;
-use sea_orm::{sea_query::OnConflict, DatabaseConnection, EntityTrait, Set};
+use sea_orm::{DatabaseConnection, EntityTrait, Set, sea_query::OnConflict};
 
 use crate::{
     db::entities::imggen_capabilities::{ActiveModel, Column, Entity, Model},
@@ -111,7 +111,11 @@ mod tests {
         }
     }
 
-    fn sort(mut rows: Vec<Model>, online: &HashSet<String>, usage: &HashMap<String, u32>) -> Vec<Model> {
+    fn sort(
+        mut rows: Vec<Model>,
+        online: &HashSet<String>,
+        usage: &HashMap<String, u32>,
+    ) -> Vec<Model> {
         rows.sort_by(|a, b| {
             let a_on = online.contains(&a.base);
             let b_on = online.contains(&b.base);
@@ -139,7 +143,10 @@ mod tests {
     fn online_models_sorted_by_usage_descending() {
         let now = Utc::now().fixed_offset();
         let online = HashSet::from(["imggen.a".to_string(), "imggen.b".to_string()]);
-        let usage = HashMap::from([("imggen.a".to_string(), 1u32), ("imggen.b".to_string(), 5u32)]);
+        let usage = HashMap::from([
+            ("imggen.a".to_string(), 1u32),
+            ("imggen.b".to_string(), 5u32),
+        ]);
         let rows = vec![row("imggen.a", now), row("imggen.b", now)];
         let sorted = sort(rows, &online, &usage);
         assert_eq!(sorted[0].base, "imggen.b");

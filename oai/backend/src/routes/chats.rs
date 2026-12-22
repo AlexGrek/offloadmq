@@ -197,26 +197,42 @@ pub async fn create_chat(
     body: Option<Json<CreateChatRequest>>,
 ) -> Result<impl IntoResponse, AppError> {
     let kind = parse_kind(body.as_ref().and_then(|b| b.kind.as_deref()))?;
-    let persona_id = parse_opt_id(body.as_ref().and_then(|b| b.persona_id.as_deref()), "persona_id")?;
+    let persona_id = parse_opt_id(
+        body.as_ref().and_then(|b| b.persona_id.as_deref()),
+        "persona_id",
+    )?;
     if kind == chats::ChatKind::Persona {
         let Some(pid) = persona_id else {
             return Err(AppError::BadRequest("persona chats need persona_id".into()));
         };
         let persona = crate::db::personas::get(&state.db, pid, user_id).await?;
-        let mut chat = chats::create_chat(&state.db, state.next_id(), user_id, "", kind, Some(pid)).await?;
-        if let Some(title) = body.as_ref().and_then(|b| b.title.as_deref()).map(str::trim).filter(|t| !t.is_empty()) {
+        let mut chat =
+            chats::create_chat(&state.db, state.next_id(), user_id, "", kind, Some(pid)).await?;
+        if let Some(title) = body
+            .as_ref()
+            .and_then(|b| b.title.as_deref())
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
             let title: String = title.chars().take(MAX_TITLE_CHARS).collect();
             chats::set_title(&state.db, chat.id, &title).await?;
             chat.title = title;
         }
-        if let Some(cap) = body.as_ref().and_then(|b| b.last_model.as_deref()).map(str::trim).filter(|c| !c.is_empty()) {
+        if let Some(cap) = body
+            .as_ref()
+            .and_then(|b| b.last_model.as_deref())
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+        {
             chat = chats::set_last_model(&state.db, chat.id, user_id, cap).await?;
         }
         chat.system_prompt = crate::services::personas::rendered_system_prompt(&persona);
         return Ok((StatusCode::CREATED, Json(chat_to_response(chat))));
     }
     if persona_id.is_some() {
-        return Err(AppError::BadRequest("persona_id is only valid with kind=persona".into()));
+        return Err(AppError::BadRequest(
+            "persona_id is only valid with kind=persona".into(),
+        ));
     }
     let content = body
         .as_ref()
@@ -269,7 +285,9 @@ pub async fn update_last_model(
     Path(chat_id): Path<String>,
     Json(req): Json<UpdateLastModelRequest>,
 ) -> Result<Json<ChatResponse>, AppError> {
-    let id: i64 = chat_id.parse().map_err(|_| AppError::BadRequest("invalid chat id".into()))?;
+    let id: i64 = chat_id
+        .parse()
+        .map_err(|_| AppError::BadRequest("invalid chat id".into()))?;
     let cap = req.capability.trim();
     if cap.is_empty() {
         return Err(AppError::BadRequest("capability is required".into()));
@@ -284,7 +302,9 @@ pub async fn update_system_prompt(
     Path(chat_id): Path<String>,
     Json(req): Json<UpdateSystemPromptRequest>,
 ) -> Result<Json<ChatResponse>, AppError> {
-    let id: i64 = chat_id.parse().map_err(|_| AppError::BadRequest("invalid chat id".into()))?;
+    let id: i64 = chat_id
+        .parse()
+        .map_err(|_| AppError::BadRequest("invalid chat id".into()))?;
     let system_prompt = prompts::normalize_content(&req.content)?;
     if chats::get_chat(&state.db, id, user_id)
         .await?
@@ -307,7 +327,9 @@ pub async fn delete_chat(
     AuthenticatedUser(user_id): AuthenticatedUser,
     Path(chat_id): Path<String>,
 ) -> Result<StatusCode, AppError> {
-    let id: i64 = chat_id.parse().map_err(|_| AppError::BadRequest("invalid chat id".into()))?;
+    let id: i64 = chat_id
+        .parse()
+        .map_err(|_| AppError::BadRequest("invalid chat id".into()))?;
     chats::delete_chat(&state.db, id, user_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -317,9 +339,13 @@ pub async fn get_messages(
     AuthenticatedUser(user_id): AuthenticatedUser,
     Path(chat_id): Path<String>,
 ) -> Result<Json<Vec<MessageResponse>>, AppError> {
-    let id: i64 = chat_id.parse().map_err(|_| AppError::BadRequest("invalid chat id".into()))?;
+    let id: i64 = chat_id
+        .parse()
+        .map_err(|_| AppError::BadRequest("invalid chat id".into()))?;
     // Verify ownership
-    chats::get_chat(&state.db, id, user_id).await?.ok_or(AppError::NotFound)?;
+    chats::get_chat(&state.db, id, user_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
     let msgs = chats::get_messages(&state.db, id).await?;
 
     let message_ids: Vec<i64> = msgs.iter().map(|m| m.id).collect();

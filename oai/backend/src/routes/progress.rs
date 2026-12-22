@@ -1,13 +1,8 @@
 use std::sync::Arc;
 
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 
-use crate::{
-    error::AppError,
-    middleware::AuthenticatedUser,
-    services::progress,
-    state::AppState,
-};
+use crate::{error::AppError, middleware::AuthenticatedUser, services::progress, state::AppState};
 
 pub async fn running_jobs(
     State(state): State<Arc<AppState>>,

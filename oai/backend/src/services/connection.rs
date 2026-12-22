@@ -28,16 +28,26 @@ pub async fn probe_management_token(http: &Client, base_url: &str, token: &str) 
     classify(result, "Invalid management token")
 }
 
-fn classify(result: Result<reqwest::Response, reqwest::Error>, unauthorized_msg: &str) -> TokenProbe {
+fn classify(
+    result: Result<reqwest::Response, reqwest::Error>,
+    unauthorized_msg: &str,
+) -> TokenProbe {
     match result {
-        Ok(resp) if resp.status().is_success() => TokenProbe { ok: true, error: None },
-        Ok(resp) if resp.status() == 401 || resp.status() == 403 => {
-            TokenProbe { ok: false, error: Some(unauthorized_msg.to_string()) }
-        }
+        Ok(resp) if resp.status().is_success() => TokenProbe {
+            ok: true,
+            error: None,
+        },
+        Ok(resp) if resp.status() == 401 || resp.status() == 403 => TokenProbe {
+            ok: false,
+            error: Some(unauthorized_msg.to_string()),
+        },
         Ok(resp) => TokenProbe {
             ok: false,
             error: Some(format!("Unexpected status {}", resp.status())),
         },
-        Err(e) => TokenProbe { ok: false, error: Some(e.to_string()) },
+        Err(e) => TokenProbe {
+            ok: false,
+            error: Some(e.to_string()),
+        },
     }
 }

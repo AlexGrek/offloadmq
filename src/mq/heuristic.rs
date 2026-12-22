@@ -14,7 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
     models::Agent,
-    schema::{TaskId, mb_to_gb_rounded, TypicalRuntimeParameters},
+    schema::{TaskId, TypicalRuntimeParameters, mb_to_gb_rounded},
     utils::base_capability,
 };
 
@@ -332,7 +332,8 @@ mod tests {
             "width": "1000",
             "height": "1000"
         });
-        let params = TypicalRuntimeParameters::from_payload("imggen.flux[vision]", &payload).unwrap();
+        let params =
+            TypicalRuntimeParameters::from_payload("imggen.flux[vision]", &payload).unwrap();
         assert_eq!(params.total_size, Some(1000000));
         assert_eq!(params.length, None);
 
@@ -345,7 +346,12 @@ mod tests {
         assert_eq!(params.length, None);
     }
 
-    fn rec(ms: f64, success: bool, total_size: Option<u64>, length: Option<u64>) -> HeuristicRecord {
+    fn rec(
+        ms: f64,
+        success: bool,
+        total_size: Option<u64>,
+        length: Option<u64>,
+    ) -> HeuristicRecord {
         HeuristicRecord {
             capability: "imggen.flux".to_string(),
             runner_id: "runner-1".to_string(),
@@ -414,15 +420,20 @@ mod tests {
             rec(20_000.0, true, Some(262_144), Some(16)),
         ];
         let current = params(Some(262_144), Some(16));
-        let estimate = estimate_duration(&machine_records, &machine_records, Some(&current)).unwrap();
+        let estimate =
+            estimate_duration(&machine_records, &machine_records, Some(&current)).unwrap();
         assert_eq!(estimate.as_millis(), 15_000);
     }
 
     #[test]
     fn machine_records_without_params_use_plain_average() {
-        let machine_records = vec![rec(10_000.0, true, None, None), rec(20_000.0, true, None, None)];
+        let machine_records = vec![
+            rec(10_000.0, true, None, None),
+            rec(20_000.0, true, None, None),
+        ];
         let current = params(Some(262_144), None);
-        let estimate = estimate_duration(&machine_records, &machine_records, Some(&current)).unwrap();
+        let estimate =
+            estimate_duration(&machine_records, &machine_records, Some(&current)).unwrap();
         assert_eq!(estimate.as_millis(), 15_000);
     }
 
@@ -443,7 +454,10 @@ mod tests {
 
     #[test]
     fn no_params_anywhere_uses_existing_global_mean_behavior() {
-        let all_records = vec![rec(10_000.0, true, None, None), rec(20_000.0, true, None, None)];
+        let all_records = vec![
+            rec(10_000.0, true, None, None),
+            rec(20_000.0, true, None, None),
+        ];
         let estimate = estimate_duration(&[], &all_records, None).unwrap();
         assert_eq!(estimate.as_millis(), 15_000);
     }
@@ -457,7 +471,8 @@ mod tests {
             rec(20_000.0, true, Some(262_144), Some(16)),
         ];
         let current = params(Some(262_144), Some(16));
-        let estimate = estimate_duration(&machine_records, &machine_records, Some(&current)).unwrap();
+        let estimate =
+            estimate_duration(&machine_records, &machine_records, Some(&current)).unwrap();
         assert_eq!(estimate.as_millis(), 15_000);
     }
 
@@ -468,7 +483,8 @@ mod tests {
             rec(20_000.0, true, Some(262_144), None),
         ];
         let current = params(Some(0), None);
-        let estimate = estimate_duration(&machine_records, &machine_records, Some(&current)).unwrap();
+        let estimate =
+            estimate_duration(&machine_records, &machine_records, Some(&current)).unwrap();
         assert_eq!(estimate.as_millis(), 15_000);
     }
 
@@ -493,7 +509,8 @@ mod tests {
             rec(1.0, false, Some(262_144), None),
         ];
         let current = params(Some(262_144), None);
-        let estimate = estimate_duration(&machine_records, &machine_records, Some(&current)).unwrap();
+        let estimate =
+            estimate_duration(&machine_records, &machine_records, Some(&current)).unwrap();
         assert_eq!(estimate.as_millis(), 10_000);
     }
 
@@ -502,4 +519,3 @@ mod tests {
         assert_eq!(estimate_duration(&[], &[], None), None);
     }
 }
-

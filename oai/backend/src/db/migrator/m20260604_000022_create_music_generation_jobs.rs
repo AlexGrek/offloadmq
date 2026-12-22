@@ -22,7 +22,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(MusicGenerationJobs::UserId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(MusicGenerationJobs::UserId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(MusicGenerationJobs::CreatedAt)
                             .timestamp_with_time_zone()
@@ -41,10 +45,26 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .default("created"),
                     )
-                    .col(ColumnDef::new(MusicGenerationJobs::Capability).text().not_null())
-                    .col(ColumnDef::new(MusicGenerationJobs::OffloadCap).text().null())
-                    .col(ColumnDef::new(MusicGenerationJobs::OffloadTaskId).text().null())
-                    .col(ColumnDef::new(MusicGenerationJobs::OutputBucketUid).text().null())
+                    .col(
+                        ColumnDef::new(MusicGenerationJobs::Capability)
+                            .text()
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(MusicGenerationJobs::OffloadCap)
+                            .text()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(MusicGenerationJobs::OffloadTaskId)
+                            .text()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(MusicGenerationJobs::OutputBucketUid)
+                            .text()
+                            .null(),
+                    )
                     .col(ColumnDef::new(MusicGenerationJobs::Tags).text().not_null())
                     .col(ColumnDef::new(MusicGenerationJobs::Lyrics).text().null())
                     .col(ColumnDef::new(MusicGenerationJobs::Bpm).integer().null())
@@ -57,10 +77,26 @@ impl MigrationTrait for Migration {
                     .col(ColumnDef::new(MusicGenerationJobs::Seed).integer().null())
                     .col(ColumnDef::new(MusicGenerationJobs::Language).text().null())
                     .col(ColumnDef::new(MusicGenerationJobs::Keyscale).text().null())
-                    .col(ColumnDef::new(MusicGenerationJobs::CfgScale).double().null())
-                    .col(ColumnDef::new(MusicGenerationJobs::Temperature).double().null())
-                    .col(ColumnDef::new(MusicGenerationJobs::ResultSeed).integer().null())
-                    .col(ColumnDef::new(MusicGenerationJobs::AudioFilesJson).text().null())
+                    .col(
+                        ColumnDef::new(MusicGenerationJobs::CfgScale)
+                            .double()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(MusicGenerationJobs::Temperature)
+                            .double()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(MusicGenerationJobs::ResultSeed)
+                            .integer()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(MusicGenerationJobs::AudioFilesJson)
+                            .text()
+                            .null(),
+                    )
                     .col(ColumnDef::new(MusicGenerationJobs::Stage).text().null())
                     .col(ColumnDef::new(MusicGenerationJobs::Error).text().null())
                     .foreign_key(

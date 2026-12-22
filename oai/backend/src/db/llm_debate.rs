@@ -103,10 +103,7 @@ pub async fn list_inflight_jobs(
         .map_err(AppError::Database)
 }
 
-pub async fn update_job_state(
-    db: &DatabaseConnection,
-    job: &LlmDebateJob,
-) -> Result<(), AppError> {
+pub async fn update_job_state(db: &DatabaseConnection, job: &LlmDebateJob) -> Result<(), AppError> {
     let now = chrono::Utc::now().fixed_offset();
     let model = llm_debate_jobs::ActiveModel {
         id: ActiveValue::Set(job.id),

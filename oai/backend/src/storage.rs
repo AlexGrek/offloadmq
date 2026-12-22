@@ -5,8 +5,8 @@
 //! - `s3` — Garage / S3-compatible
 //! - `none` | `disabled` — turn off storage (image uploads will fail)
 
-use anyhow::{bail, Result};
-use opendal::{services, Operator};
+use anyhow::{Result, bail};
+use opendal::{Operator, services};
 
 fn resolve_backend() -> String {
     match std::env::var("STORAGE_BACKEND") {
@@ -34,12 +34,10 @@ pub fn build_operator() -> Result<Option<Operator>> {
         "s3" => {
             // Garage is S3-compatible and uses path-style addressing (the default).
             let bucket = std::env::var("STORAGE_S3_BUCKET").unwrap_or_default();
-            let region =
-                std::env::var("STORAGE_S3_REGION").unwrap_or_else(|_| "us-east-1".into());
+            let region = std::env::var("STORAGE_S3_REGION").unwrap_or_else(|_| "us-east-1".into());
             let endpoint = std::env::var("STORAGE_S3_ENDPOINT").unwrap_or_default();
             let access_key = std::env::var("STORAGE_S3_ACCESS_KEY_ID").unwrap_or_default();
-            let secret_key =
-                std::env::var("STORAGE_S3_SECRET_ACCESS_KEY").unwrap_or_default();
+            let secret_key = std::env::var("STORAGE_S3_SECRET_ACCESS_KEY").unwrap_or_default();
 
             Operator::new(
                 services::S3::default()

@@ -364,10 +364,14 @@ async fn generate(ctx: &ToolContext, a: GenerateArgs) -> Result<ToolOutput, AppE
         ));
     }
     if a.invert_mask.is_some() && a.mask_regions.is_none() {
-        return Err(AppError::BadRequest("invert_mask applies to mask_regions only".into()));
+        return Err(AppError::BadRequest(
+            "invert_mask applies to mask_regions only".into(),
+        ));
     }
     if wants_mask && a.input_image_id.is_none() {
-        return Err(AppError::BadRequest("a mask needs input_image_id (the image to inpaint)".into()));
+        return Err(AppError::BadRequest(
+            "a mask needs input_image_id (the image to inpaint)".into(),
+        ));
     }
     let workflow = a
         .workflow
@@ -426,13 +430,18 @@ async fn generate(ctx: &ToolContext, a: GenerateArgs) -> Result<ToolOutput, AppE
     };
 
     if a.upscale_factor.is_some() && !matches!(workflow.as_str(), "txt2img" | "img2img") {
-        return Err(AppError::BadRequest("upscale supports txt2img and img2img only".into()));
+        return Err(AppError::BadRequest(
+            "upscale supports txt2img and img2img only".into(),
+        ));
     }
-    let upscale = super::image_tools::generation_upscaler(
-        ctx, a.upscale_factor, a.upscale_model.as_deref(),
-    ).await?;
+    let upscale =
+        super::image_tools::generation_upscaler(ctx, a.upscale_factor, a.upscale_model.as_deref())
+            .await?;
     if let Some(u) = &upscale {
-        notes.push(format!("Two stages: generate {width}×{height}, then upscale {}× with {}", u.scale, u.capability));
+        notes.push(format!(
+            "Two stages: generate {width}×{height}, then upscale {}× with {}",
+            u.scale, u.capability
+        ));
     }
 
     // Custom placeholders are additive, as in the web UI and CLI: if they can't be
@@ -461,7 +470,8 @@ async fn generate(ctx: &ToolContext, a: GenerateArgs) -> Result<ToolOutput, AppE
             let bytes = match (regions, png) {
                 (Some(regions), _) => {
                     let (w, h) = (input.stored_width as u32, input.stored_height as u32);
-                    let px = inpaint_mask::render_mask(w, h, regions, a.invert_mask.unwrap_or(false))?;
+                    let px =
+                        inpaint_mask::render_mask(w, h, regions, a.invert_mask.unwrap_or(false))?;
                     inpaint_mask::encode_png(w, h, &px)?
                 }
                 (None, Some(png)) => {
@@ -469,13 +479,21 @@ async fn generate(ctx: &ToolContext, a: GenerateArgs) -> Result<ToolOutput, AppE
                     let clean: String = png.chars().filter(|c| !c.is_whitespace()).collect();
                     base64::engine::general_purpose::STANDARD
                         .decode(clean)
-                        .map_err(|_| AppError::BadRequest("mask_png_base64 is not valid base64".into()))?
+                        .map_err(|_| {
+                            AppError::BadRequest("mask_png_base64 is not valid base64".into())
+                        })?
                 }
                 (None, None) => unreachable!(),
             };
             let file = image_jobs::upload_image(
-                &ctx.state, ctx.user_id, "mask.png".into(), bytes, "image/png".into(), ImageUploadKind::Mask,
-            ).await?;
+                &ctx.state,
+                ctx.user_id,
+                "mask.png".into(),
+                bytes,
+                "image/png".into(),
+                ImageUploadKind::Mask,
+            )
+            .await?;
             notes.push(format!(
                 "Inpainting at the input's original size {}×{}",
                 input.stored_width, input.stored_height
@@ -506,9 +524,11 @@ async fn generate(ctx: &ToolContext, a: GenerateArgs) -> Result<ToolOutput, AppE
             high_priority: false,
             priority: Default::default(),
             prompt_template: Some(template.clone()),
-        workflow_params: Default::default(),
+            workflow_params: Default::default(),
         };
-        match image_jobs::start_job_with_upscale(&ctx.state, ctx.user_id, params, upscale.clone()).await {
+        match image_jobs::start_job_with_upscale(&ctx.state, ctx.user_id, params, upscale.clone())
+            .await
+        {
             Ok(id) => job_ids.push(id),
             Err(e) => {
                 submit_error = Some(format!(
@@ -1002,10 +1022,19 @@ mod tests {
             cap("imggen.off", false, &["txt2img"]),
             cap("imggen.flux", true, &["txt2img", "img2img"]),
         ];
-        assert_eq!(image_jobs::pick_imggen_model(&caps, "txt2img").unwrap(), "imggen.flux");
-        assert_eq!(image_jobs::pick_imggen_model(&caps, "img2video").unwrap(), "imggen.video");
+        assert_eq!(
+            image_jobs::pick_imggen_model(&caps, "txt2img").unwrap(),
+            "imggen.flux"
+        );
+        assert_eq!(
+            image_jobs::pick_imggen_model(&caps, "img2video").unwrap(),
+            "imggen.video"
+        );
         // No online model with the tag: first online one.
-        assert_eq!(image_jobs::pick_imggen_model(&caps, "inpaint").unwrap(), "imggen.video");
+        assert_eq!(
+            image_jobs::pick_imggen_model(&caps, "inpaint").unwrap(),
+            "imggen.video"
+        );
         let offline = vec![cap("imggen.off", false, &["txt2img"])];
         let err = image_jobs::pick_imggen_model(&offline, "txt2img").unwrap_err();
         assert!(matches!(err, AppError::BadRequest(m) if m.contains("imggen.off (offline)")));

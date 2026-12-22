@@ -35,7 +35,9 @@ pub async fn list_capabilities(
     State(state): State<Arc<AppState>>,
     AuthenticatedUser(user_id): AuthenticatedUser,
 ) -> Result<Json<CapabilitiesResponse>, AppError> {
-    Ok(Json(CapabilitiesResponse { capabilities: service::list_capabilities(&state, user_id).await? }))
+    Ok(Json(CapabilitiesResponse {
+        capabilities: service::list_capabilities(&state, user_id).await?,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -67,7 +69,10 @@ pub async fn start_job(
         },
     )
     .await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(job_id))))
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(job_id)),
+    ))
 }
 
 #[derive(Serialize)]
@@ -105,7 +110,10 @@ fn details(job: worlds::WorldJob) -> JobDetailsResponse {
         params: service::parse_params(&job.params_json),
         input_image_id: job.input_image_id.map(|id| id.to_string()),
         input_image: None,
-        result: job.result_json.as_deref().and_then(|s| serde_json::from_str(s).ok()),
+        result: job
+            .result_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok()),
         has_scene: job.ply_path.is_some(),
         has_preview: job.preview_path.is_some(),
         ply_bytes: job.ply_bytes,
@@ -120,21 +128,27 @@ fn details(job: worlds::WorldJob) -> JobDetailsResponse {
     }
 }
 
-async fn details_with_image(state: &AppState, user_id: i64, job: worlds::WorldJob) -> Result<JobDetailsResponse, AppError> {
+async fn details_with_image(
+    state: &AppState,
+    user_id: i64,
+    job: worlds::WorldJob,
+) -> Result<JobDetailsResponse, AppError> {
     let input_id = job.input_image_id;
     let mut out = details(job);
     if let Some(id) = input_id {
-        out.input_image = image_generation::get_image_file(&state.db, id, user_id).await?.map(|f| JobImageRef {
-            image_id: f.id.to_string(),
-            filename: f.filename,
-            content_type: f.content_type,
-            width: f.stored_width,
-            height: f.stored_height,
-            size_bytes: f.stored_bytes,
-            rescaled: f.rescaled,
-            reencoded: f.reencoded,
-            direction: f.direction,
-        });
+        out.input_image = image_generation::get_image_file(&state.db, id, user_id)
+            .await?
+            .map(|f| JobImageRef {
+                image_id: f.id.to_string(),
+                filename: f.filename,
+                content_type: f.content_type,
+                width: f.stored_width,
+                height: f.stored_height,
+                size_bytes: f.stored_bytes,
+                rescaled: f.rescaled,
+                reencoded: f.reencoded,
+                direction: f.direction,
+            });
     }
     Ok(out)
 }
@@ -180,7 +194,10 @@ pub async fn retry_job(
     Path(id): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
     let new_id = service::retry_job(&state, user_id, parse_id(&id, "job_id")?).await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(new_id))))
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(new_id)),
+    ))
 }
 
 pub async fn delete_job(
@@ -199,7 +216,9 @@ pub async fn share(
     Path(id): Path<String>,
 ) -> Result<Json<service::ShareLink>, AppError> {
     let base = public_base_url(&headers);
-    Ok(Json(service::share_link(&state, &base, user_id, parse_id(&id, "job_id")?).await?))
+    Ok(Json(
+        service::share_link(&state, &base, user_id, parse_id(&id, "job_id")?).await?,
+    ))
 }
 
 // --------------------------------------------------------------------------- blobs
@@ -218,16 +237,28 @@ async fn serve_blob(
     cache_control: HeaderValue,
 ) -> Result<Response, AppError> {
     let (path, content_type, filename) = match blob {
-        Blob::Scene => (job.ply_path.as_deref(), "application/octet-stream", format!("world-{}.ply", job.id)),
-        Blob::Preview => (job.preview_path.as_deref(), "image/png", format!("world-{}-preview.png", job.id)),
+        Blob::Scene => (
+            job.ply_path.as_deref(),
+            "application/octet-stream",
+            format!("world-{}.ply", job.id),
+        ),
+        Blob::Preview => (
+            job.preview_path.as_deref(),
+            "image/png",
+            format!("world-{}-preview.png", job.id),
+        ),
     };
     let path = path.ok_or(AppError::NotFound)?;
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
-    let mut resp = storage::stream_file(storage::operator(state)?, path, content_type, range).await?;
+    let mut resp =
+        storage::stream_file(storage::operator(state)?, path, content_type, range).await?;
     if resp.status().is_success() {
         let h = resp.headers_mut();
         h.insert(header::CACHE_CONTROL, cache_control);
-        h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+        h.insert(
+            "x-content-type-options",
+            HeaderValue::from_static("nosniff"),
+        );
         if let Ok(v) = HeaderValue::from_str(&format!("inline; filename=\"{filename}\"")) {
             h.insert(header::CONTENT_DISPOSITION, v);
         }
@@ -272,11 +303,25 @@ pub struct SignedQuery {
     sig: String,
 }
 
-async fn public_blob(state: Arc<AppState>, id: String, q: SignedQuery, headers: HeaderMap, blob: Blob) -> Result<Response, AppError> {
+async fn public_blob(
+    state: Arc<AppState>,
+    id: String,
+    q: SignedQuery,
+    headers: HeaderMap,
+    blob: Blob,
+) -> Result<Response, AppError> {
     let job_id = parse_id(&id, "job_id").map_err(|_| AppError::Forbidden)?;
     let job = service::verify_public(&state, job_id, q.u, q.exp, &q.sig).await?;
-    let mut resp = serve_blob(&state, &job, blob, &headers, HeaderValue::from_static("private, max-age=3600")).await?;
-    resp.headers_mut().insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    let mut resp = serve_blob(
+        &state,
+        &job,
+        blob,
+        &headers,
+        HeaderValue::from_static("private, max-age=3600"),
+    )
+    .await?;
+    resp.headers_mut()
+        .insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     Ok(resp)
 }
 

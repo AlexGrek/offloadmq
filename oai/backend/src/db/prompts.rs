@@ -9,9 +9,9 @@
 //! service can garbage-collect blobs no remaining entry references.
 
 use sea_orm::{
-    sea_query::{extension::postgres::PgExpr, Expr, LikeExpr},
     ActiveModelTrait, ActiveValue, ColumnTrait, Condition, DatabaseConnection, EntityTrait,
     QueryFilter, QueryOrder, QuerySelect,
+    sea_query::{Expr, LikeExpr, extension::postgres::PgExpr},
 };
 
 use crate::{
@@ -501,7 +501,10 @@ mod tests {
 
     #[test]
     fn cursor_round_trips() {
-        let c = PageCursor { ts_micros: 1_790_000_000_123_456, id: 42 };
+        let c = PageCursor {
+            ts_micros: 1_790_000_000_123_456,
+            id: 42,
+        };
         assert_eq!(PageCursor::parse(&c.encode()).unwrap(), c);
     }
 

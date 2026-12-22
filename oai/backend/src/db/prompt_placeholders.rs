@@ -24,8 +24,17 @@ const MAX_VARIANT_LEN: usize = 2_000;
 /// in sync with `RESERVED_PLACEHOLDER_NAMES` in
 /// `oai/frontend/src/lib/promptPlaceholders.ts` by hand — there is no shared schema
 /// between the two languages here.
-pub const RESERVED_PLACEHOLDER_NAMES: &[&str] =
-    &["color", "animal", "adjective", "country", "language", "name", "starwars", "random", "?"];
+pub const RESERVED_PLACEHOLDER_NAMES: &[&str] = &[
+    "color",
+    "animal",
+    "adjective",
+    "country",
+    "language",
+    "name",
+    "starwars",
+    "random",
+    "?",
+];
 
 /// Also reserved: the persona tokens (`{p_name}`, `{p_look}`, `{p_system}`) that
 /// `services::personas::render_tokens` substitutes before placeholder expansion.
@@ -43,7 +52,9 @@ pub fn is_reserved_name(name: &str) -> bool {
 pub fn normalize_name(name: &str) -> Result<String, AppError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
-        return Err(AppError::BadRequest("placeholder name cannot be empty".into()));
+        return Err(AppError::BadRequest(
+            "placeholder name cannot be empty".into(),
+        ));
     }
     if trimmed.len() > MAX_NAME_LEN {
         return Err(AppError::BadRequest(format!(
@@ -68,7 +79,9 @@ fn normalize_variants(variants: Vec<String>) -> Result<Vec<String>, AppError> {
         .filter(|v| !v.is_empty())
         .collect();
     if cleaned.is_empty() {
-        return Err(AppError::BadRequest("at least one variant is required".into()));
+        return Err(AppError::BadRequest(
+            "at least one variant is required".into(),
+        ));
     }
     if cleaned.iter().any(|v| v.len() > MAX_VARIANT_LEN) {
         return Err(AppError::BadRequest(format!(

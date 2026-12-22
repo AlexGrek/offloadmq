@@ -56,7 +56,9 @@ pub struct BgRemoverCapability {
 /// "no agent online".
 pub async fn list_capabilities(state: &AppState) -> Result<Vec<BgRemoverCapability>, AppError> {
     let client = offload_factory::chat_client(state).await?;
-    let found = client.list_capabilities_with_prefix(CAPABILITY_PREFIX).await?;
+    let found = client
+        .list_capabilities_with_prefix(CAPABILITY_PREFIX)
+        .await?;
     Ok(sort_capabilities(
         found
             .into_iter()
@@ -83,7 +85,9 @@ pub fn foreground_warning(ratio: Option<f64>, cropped: bool) -> Option<&'static 
     if ratio < LOW_FOREGROUND_RATIO {
         Some("Almost nothing was kept — the model may not have found a subject. Try another model.")
     } else if ratio > HIGH_FOREGROUND_RATIO && !cropped {
-        Some("Almost everything was kept — the background may not have been removed. Try another model.")
+        Some(
+            "Almost everything was kept — the background may not have been removed. Try another model.",
+        )
     } else {
         None
     }
@@ -250,7 +254,8 @@ impl BgRemoverOptions {
 
     /// Parse options stored by [`start_job`]; unreadable JSON falls back to the defaults.
     pub fn from_stored(json: Option<&str>) -> Self {
-        json.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default()
+        json.and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or_default()
     }
 }
 
@@ -379,8 +384,18 @@ fn cutout_stem(input_filename: &str) -> String {
             if !stem.is_empty()
                 && matches!(
                     ext.to_ascii_lowercase().as_str(),
-                    "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff" | "heic"
-                        | "heif" | "avif" | "jxl"
+                    "png"
+                        | "jpg"
+                        | "jpeg"
+                        | "webp"
+                        | "gif"
+                        | "bmp"
+                        | "tif"
+                        | "tiff"
+                        | "heic"
+                        | "heif"
+                        | "avif"
+                        | "jxl"
                 ) =>
         {
             stem
@@ -563,7 +578,10 @@ mod tests {
     #[test]
     fn defaults_are_a_transparent_png() {
         let o = opts().normalized().unwrap();
-        assert_eq!((o.format.as_str(), o.background.as_str()), ("png", "transparent"));
+        assert_eq!(
+            (o.format.as_str(), o.background.as_str()),
+            ("png", "transparent")
+        );
         assert!(o.refine_foreground && !o.crop);
     }
 
@@ -577,19 +595,41 @@ mod tests {
 
     #[test]
     fn jpeg_is_never_transparent() {
-        let o = BgRemoverOptions { format: "JPG".into(), ..opts() }.normalized().unwrap();
-        assert_eq!((o.format.as_str(), o.background.as_str()), ("jpeg", "#FFFFFF"));
+        let o = BgRemoverOptions {
+            format: "JPG".into(),
+            ..opts()
+        }
+        .normalized()
+        .unwrap();
+        assert_eq!(
+            (o.format.as_str(), o.background.as_str()),
+            ("jpeg", "#FFFFFF")
+        );
     }
 
     #[test]
     fn background_colours_are_canonicalized() {
-        for (input, want) in [("2b2b35", "#2B2B35"), ("#2b2B35", "#2B2B35"), (" None ", "transparent")] {
-            let o = BgRemoverOptions { background: input.into(), ..opts() }.normalized().unwrap();
+        for (input, want) in [
+            ("2b2b35", "#2B2B35"),
+            ("#2b2B35", "#2B2B35"),
+            (" None ", "transparent"),
+        ] {
+            let o = BgRemoverOptions {
+                background: input.into(),
+                ..opts()
+            }
+            .normalized()
+            .unwrap();
             assert_eq!(o.background, want, "{input}");
         }
         for bad in ["red", "#12345", "#12345g", "#1234567"] {
             assert!(
-                BgRemoverOptions { background: bad.into(), ..opts() }.normalized().is_err(),
+                BgRemoverOptions {
+                    background: bad.into(),
+                    ..opts()
+                }
+                .normalized()
+                .is_err(),
                 "{bad}"
             );
         }
@@ -597,28 +637,70 @@ mod tests {
 
     #[test]
     fn padding_only_applies_with_crop() {
-        let o = BgRemoverOptions { padding: 40, ..opts() }.normalized().unwrap();
+        let o = BgRemoverOptions {
+            padding: 40,
+            ..opts()
+        }
+        .normalized()
+        .unwrap();
         assert_eq!(o.padding, 0);
-        let o = BgRemoverOptions { crop: true, padding: 40, ..opts() }.normalized().unwrap();
+        let o = BgRemoverOptions {
+            crop: true,
+            padding: 40,
+            ..opts()
+        }
+        .normalized()
+        .unwrap();
         assert_eq!(o.padding, 40);
-        assert!(BgRemoverOptions { crop: true, padding: 4097, ..opts() }.normalized().is_err());
+        assert!(
+            BgRemoverOptions {
+                crop: true,
+                padding: 4097,
+                ..opts()
+            }
+            .normalized()
+            .is_err()
+        );
     }
 
     #[test]
     fn rejects_bad_numbers_and_formats() {
-        assert!(BgRemoverOptions { format: "gif".into(), ..opts() }.normalized().is_err());
+        assert!(
+            BgRemoverOptions {
+                format: "gif".into(),
+                ..opts()
+            }
+            .normalized()
+            .is_err()
+        );
         for t in [0.0, 1.0, -0.1, f64::NAN, f64::INFINITY] {
             assert!(
-                BgRemoverOptions { alpha_threshold: Some(t), ..opts() }.normalized().is_err(),
+                BgRemoverOptions {
+                    alpha_threshold: Some(t),
+                    ..opts()
+                }
+                .normalized()
+                .is_err(),
                 "{t}"
             );
         }
-        assert!(BgRemoverOptions { alpha_threshold: Some(0.5), ..opts() }.normalized().is_ok());
+        assert!(
+            BgRemoverOptions {
+                alpha_threshold: Some(0.5),
+                ..opts()
+            }
+            .normalized()
+            .is_ok()
+        );
         for q in [0u8, 101] {
             assert!(
-                BgRemoverOptions { format: "webp".into(), quality: Some(q), ..opts() }
-                    .normalized()
-                    .is_err(),
+                BgRemoverOptions {
+                    format: "webp".into(),
+                    quality: Some(q),
+                    ..opts()
+                }
+                .normalized()
+                .is_err(),
                 "{q}"
             );
         }
@@ -626,11 +708,20 @@ mod tests {
 
     #[test]
     fn quality_is_dropped_for_png() {
-        let png = BgRemoverOptions { quality: Some(80), ..opts() }.normalized().unwrap();
+        let png = BgRemoverOptions {
+            quality: Some(80),
+            ..opts()
+        }
+        .normalized()
+        .unwrap();
         assert_eq!(png.quality, None);
-        let webp = BgRemoverOptions { format: "webp".into(), quality: Some(80), ..opts() }
-            .normalized()
-            .unwrap();
+        let webp = BgRemoverOptions {
+            format: "webp".into(),
+            quality: Some(80),
+            ..opts()
+        }
+        .normalized()
+        .unwrap();
         assert_eq!(webp.quality, Some(80));
     }
 
@@ -667,7 +758,13 @@ mod tests {
 
     #[test]
     fn stored_options_round_trip_and_survive_garbage() {
-        let o = BgRemoverOptions { crop: true, padding: 8, ..opts() }.normalized().unwrap();
+        let o = BgRemoverOptions {
+            crop: true,
+            padding: 8,
+            ..opts()
+        }
+        .normalized()
+        .unwrap();
         let json = serde_json::to_string(&o).unwrap();
         assert_eq!(BgRemoverOptions::from_stored(Some(&json)), o);
         assert_eq!(BgRemoverOptions::from_stored(Some("not json")), opts());
@@ -678,8 +775,16 @@ mod tests {
     fn foreground_warnings_match_the_web_ui() {
         assert!(foreground_warning(None, false).is_none());
         assert!(foreground_warning(Some(0.3), false).is_none());
-        assert!(foreground_warning(Some(0.001), false).unwrap().contains("nothing"));
-        assert!(foreground_warning(Some(0.99), false).unwrap().contains("everything"));
+        assert!(
+            foreground_warning(Some(0.001), false)
+                .unwrap()
+                .contains("nothing")
+        );
+        assert!(
+            foreground_warning(Some(0.99), false)
+                .unwrap()
+                .contains("everything")
+        );
         // A crop is mostly subject by construction.
         assert!(foreground_warning(Some(0.99), true).is_none());
         assert!(foreground_warning(Some(0.001), true).is_some());
@@ -693,15 +798,28 @@ mod tests {
             raw: format!("{CAPABILITY_PREFIX}{m}"),
         };
         let caps = vec![cap("birefnet-general"), cap("birefnet-lite")];
-        assert_eq!(pick_capability(&caps, None).unwrap().model, "birefnet-general");
-        assert_eq!(pick_capability(&caps, Some("  ")).unwrap().model, "birefnet-general");
-        assert_eq!(pick_capability(&caps, Some("Birefnet-Lite")).unwrap().model, "birefnet-lite");
         assert_eq!(
-            pick_capability(&caps, Some("onnx.bgremove.birefnet-lite")).unwrap().model,
+            pick_capability(&caps, None).unwrap().model,
+            "birefnet-general"
+        );
+        assert_eq!(
+            pick_capability(&caps, Some("  ")).unwrap().model,
+            "birefnet-general"
+        );
+        assert_eq!(
+            pick_capability(&caps, Some("Birefnet-Lite")).unwrap().model,
+            "birefnet-lite"
+        );
+        assert_eq!(
+            pick_capability(&caps, Some("onnx.bgremove.birefnet-lite"))
+                .unwrap()
+                .model,
             "birefnet-lite"
         );
         let err = pick_capability(&caps, Some("birefnet-portrait")).unwrap_err();
-        assert!(matches!(err, AppError::BadRequest(m) if m.contains("online models: birefnet-general, birefnet-lite")));
+        assert!(
+            matches!(err, AppError::BadRequest(m) if m.contains("online models: birefnet-general, birefnet-lite"))
+        );
         assert!(pick_capability(&[], None).is_err());
     }
 
@@ -729,6 +847,9 @@ mod tests {
             cap("birefnet-lite"),
         ]);
         let models: Vec<_> = sorted.iter().map(|c| c.model.as_str()).collect();
-        assert_eq!(models, ["birefnet-general", "birefnet-lite", "birefnet-portrait"]);
+        assert_eq!(
+            models,
+            ["birefnet-general", "birefnet-lite", "birefnet-portrait"]
+        );
     }
 }

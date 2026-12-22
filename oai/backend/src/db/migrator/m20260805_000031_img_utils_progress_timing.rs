@@ -21,7 +21,9 @@ impl MigrationTrait for Migration {
                             .null(),
                     )
                     .add_column(
-                        ColumnDef::new(ImgUtilsJobs::TypicalRuntimeSeconds).double().null(),
+                        ColumnDef::new(ImgUtilsJobs::TypicalRuntimeSeconds)
+                            .double()
+                            .null(),
                     )
                     .to_owned(),
             )

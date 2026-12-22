@@ -109,7 +109,11 @@ pub async fn estimate_duration(
     let duration = state
         .storage
         .heuristics
-        .estimate_duration(&params.capability, &params.machine_id, current_params.as_ref())
+        .estimate_duration(
+            &params.capability,
+            &params.machine_id,
+            current_params.as_ref(),
+        )
         .map_err(AppError::Internal)?;
 
     Ok(Json(json!({

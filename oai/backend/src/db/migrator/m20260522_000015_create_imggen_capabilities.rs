@@ -22,7 +22,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(ImggenCapabilities::TagsJson).text().not_null())
+                    .col(
+                        ColumnDef::new(ImggenCapabilities::TagsJson)
+                            .text()
+                            .not_null(),
+                    )
                     .col(ColumnDef::new(ImggenCapabilities::Raw).text().not_null())
                     .col(
                         ColumnDef::new(ImggenCapabilities::LastAvailableAt)

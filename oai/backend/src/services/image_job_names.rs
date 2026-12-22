@@ -16,7 +16,9 @@ pub struct GeneratedName {
 }
 
 pub fn generate_display_name() -> String {
-    Generator::default().next().expect("names generator yields a name")
+    Generator::default()
+        .next()
+        .expect("names generator yields a name")
 }
 
 pub fn generate_random_names(count: usize) -> Vec<GeneratedName> {

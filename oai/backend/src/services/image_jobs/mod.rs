@@ -14,17 +14,16 @@ use crate::{
     db::{app_settings, generation_parameters, image_generation, imggen_capabilities, users},
     error::AppError,
     offload::{
-        image_tasks::{OffloadImageClient, OffloadPollResponse, OffloadTaskId},
-        task_status::{is_terminal, offload_task_missing_message, OFFLOAD_TASK_MISSING},
         LlmCapabilityInfo, OffloadClient,
+        image_tasks::{OffloadImageClient, OffloadPollResponse, OffloadTaskId},
+        task_status::{OFFLOAD_TASK_MISSING, is_terminal, offload_task_missing_message},
     },
     services::{
-        external_resize,
-        image_job_names,
-        image_paths,
+        external_resize, image_job_names, image_paths,
         image_pipeline_params::{self, ImagePipelineParams, RescaleParams},
-        image_processing, image_processing::ProcessedImage, offload_factory, prompt_previews,
-        storage,
+        image_processing,
+        image_processing::ProcessedImage,
+        offload_factory, prompt_previews, storage,
     },
     state::AppState,
 };
@@ -82,8 +81,15 @@ async fn record_event(
     event_state: &str,
     details: Option<&str>,
 ) -> Result<(), AppError> {
-    image_generation::create_pipeline_event(&state.db, state.next_id(), job_id, step, event_state, details)
-        .await?;
+    image_generation::create_pipeline_event(
+        &state.db,
+        state.next_id(),
+        job_id,
+        step,
+        event_state,
+        details,
+    )
+    .await?;
     Ok(())
 }
 
@@ -161,7 +167,11 @@ mod tests {
     fn limit_job_output_files_preserves_non_outputs() {
         let mut input = output_file(9, 50);
         input.direction = "input".to_string();
-        let files = limit_job_output_files(vec![input.clone(), output_file(1, 100), output_file(2, 200)]);
+        let files = limit_job_output_files(vec![
+            input.clone(),
+            output_file(1, 100),
+            output_file(2, 200),
+        ]);
         assert_eq!(files.len(), 2);
         assert_eq!(files[0].direction, "input");
         assert_eq!(files[1].id, 2);
@@ -180,7 +190,9 @@ mod tests {
     #[test]
     fn limit_job_output_files_uses_timestamp_and_id_not_input_order() {
         let files = limit_job_output_files(vec![
-            output_file(3, 200), output_file(2, 200), output_file(9, 100),
+            output_file(3, 200),
+            output_file(2, 200),
+            output_file(9, 100),
         ]);
         assert_eq!(files[0].id, 3);
     }
@@ -191,7 +203,10 @@ mod tests {
             "images": [{"file_uid": "preview"}],
             "video": {"file_uid": "movie", "content_type": "video/mp4"}
         });
-        assert_eq!(collect_output_video(Some(&live), None).unwrap()["file_uid"], "movie");
+        assert_eq!(
+            collect_output_video(Some(&live), None).unwrap()["file_uid"],
+            "movie"
+        );
         let previews = serde_json::json!({"images": [{"file_uid": "preview"}]});
         assert!(collect_output_video(Some(&previews), None).is_none());
         assert_eq!(

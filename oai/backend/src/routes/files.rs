@@ -3,16 +3,19 @@
 //! RBAC: every query is scoped to the caller's `user_id`. File bytes are served by
 //! `GET /api/images/files/{id}` with the same ownership check.
 
-use std::sync::Arc;
 use std::collections::HashSet;
+use std::sync::Arc;
 
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
 
 use axum::extract::Query;
 
 use crate::{
-    db::{entities::tts_jobs::Entity as TtsJobEntity, generation_parameters, image_generation, offload_jobs},
+    db::{
+        entities::tts_jobs::Entity as TtsJobEntity, generation_parameters, image_generation,
+        offload_jobs,
+    },
     error::AppError,
     middleware::AuthenticatedUser,
     services::image_jobs,
@@ -201,7 +204,11 @@ pub async fn list_image_library(
     let direction = match query.direction.as_deref() {
         None | Some("all") => None,
         Some("input" | "output") => query.direction.as_deref(),
-        Some(_) => return Err(AppError::BadRequest("direction must be input or output".into())),
+        Some(_) => {
+            return Err(AppError::BadRequest(
+                "direction must be input or output".into(),
+            ));
+        }
     };
     let offset = query.offset.unwrap_or(0).min(1_000_000);
     let limit = query
@@ -283,7 +290,8 @@ async fn list_starred_image_ids(state: &AppState, user_id: i64) -> Result<HashSe
     Ok(paths
         .into_iter()
         .filter_map(|path| {
-            path.rsplit('/').next()?
+            path.rsplit('/')
+                .next()?
                 .strip_suffix(".jpg")?
                 .parse::<i64>()
                 .ok()
@@ -365,11 +373,7 @@ fn map_audio_job(job: &crate::db::entities::tts_jobs::Model) -> Option<UserFile>
         .clone()
         .unwrap_or_else(|| "audio/wav".to_string());
     let size_bytes = job.audio_size_bytes.unwrap_or(0);
-    let filename = path
-        .rsplit('/')
-        .next()
-        .unwrap_or("audio.wav")
-        .to_string();
+    let filename = path.rsplit('/').next().unwrap_or("audio.wav").to_string();
     Some(UserFile {
         url: format!("/api/tts/jobs/{}/audio", job.id),
         thumbnail_url: String::new(),

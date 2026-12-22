@@ -22,7 +22,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(ImageAnalysisJobs::UserId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(ImageAnalysisJobs::UserId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(ImageAnalysisJobs::CreatedAt)
                             .timestamp_with_time_zone()
@@ -42,11 +46,27 @@ impl MigrationTrait for Migration {
                             .default("created"),
                     )
                     .col(ColumnDef::new(ImageAnalysisJobs::Prompt).text().not_null())
-                    .col(ColumnDef::new(ImageAnalysisJobs::Capability).text().not_null())
-                    .col(ColumnDef::new(ImageAnalysisJobs::InputImageId).big_integer().null())
+                    .col(
+                        ColumnDef::new(ImageAnalysisJobs::Capability)
+                            .text()
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImageAnalysisJobs::InputImageId)
+                            .big_integer()
+                            .null(),
+                    )
                     .col(ColumnDef::new(ImageAnalysisJobs::OffloadCap).text().null())
-                    .col(ColumnDef::new(ImageAnalysisJobs::OffloadTaskId).text().null())
-                    .col(ColumnDef::new(ImageAnalysisJobs::OffloadBucketUid).text().null())
+                    .col(
+                        ColumnDef::new(ImageAnalysisJobs::OffloadTaskId)
+                            .text()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImageAnalysisJobs::OffloadBucketUid)
+                            .text()
+                            .null(),
+                    )
                     .col(ColumnDef::new(ImageAnalysisJobs::Result).text().null())
                     .col(ColumnDef::new(ImageAnalysisJobs::Stage).text().null())
                     .col(ColumnDef::new(ImageAnalysisJobs::Error).text().null())

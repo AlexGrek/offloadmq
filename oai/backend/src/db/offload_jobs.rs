@@ -11,8 +11,8 @@
 //! the per-feature `db/<feature>.rs` module since they touch unique columns.
 
 use sea_orm::{
-    sea_query::Expr, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder,
-    QuerySelect,
+    ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
+    sea_query::Expr,
 };
 
 use crate::{error::AppError, offload::task_status::WORKER_PICKUP_STATUSES};
@@ -157,8 +157,14 @@ where
     let now = chrono::Utc::now().fixed_offset();
     let mut query = E::update_many()
         .col_expr(E::col_status(), Expr::value("submitted".to_string()))
-        .col_expr(E::col_offload_cap(), Expr::value(Some(offload_cap.to_string())))
-        .col_expr(E::col_offload_task_id(), Expr::value(Some(offload_task_id.to_string())))
+        .col_expr(
+            E::col_offload_cap(),
+            Expr::value(Some(offload_cap.to_string())),
+        )
+        .col_expr(
+            E::col_offload_task_id(),
+            Expr::value(Some(offload_task_id.to_string())),
+        )
         .col_expr(E::col_updated_at(), Expr::value(now));
     if let (Some(col), Some(bucket)) = (E::col_bucket(), bucket) {
         query = query.col_expr(col, Expr::value(Some(bucket.to_string())));

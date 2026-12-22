@@ -109,7 +109,10 @@ pub async fn list_user_documents(
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for row in rows {
-        let key = row.storage_path.clone().unwrap_or_else(|| row.id.to_string());
+        let key = row
+            .storage_path
+            .clone()
+            .unwrap_or_else(|| row.id.to_string());
         if seen.insert(key) {
             out.push(row);
             if out.len() >= limit {

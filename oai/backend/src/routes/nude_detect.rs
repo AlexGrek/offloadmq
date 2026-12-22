@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::{Path, State},
     http::StatusCode,
     response::IntoResponse,
-    Json,
 };
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +12,7 @@ use crate::{
     db::{entities::nude_detect_jobs::Entity as NudeDetectJobEntity, nude_detect, offload_jobs},
     error::AppError,
     middleware::AuthenticatedUser,
-    routes::job_common::{parse_id, CancelJobResponse, StartJobResponse},
+    routes::job_common::{CancelJobResponse, StartJobResponse, parse_id},
     services::nude_detect as detect,
     state::AppState,
 };
@@ -59,7 +59,10 @@ pub async fn start_job(
         },
     )
     .await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(job_id))))
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(job_id)),
+    ))
 }
 
 #[derive(Serialize)]
@@ -124,7 +127,10 @@ pub async fn retry_job(
 ) -> Result<impl IntoResponse, AppError> {
     let job_id = parse_id(&job_id_str, "job_id")?;
     let new_id = detect::retry_job(&state, user_id, job_id).await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(new_id))))
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(new_id)),
+    ))
 }
 
 pub async fn delete_job(

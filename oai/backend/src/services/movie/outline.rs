@@ -37,7 +37,10 @@ pub(super) fn set_outline(job: &mut movie::MovieJob, outline: &[String]) -> Resu
 
 /// Land on `scene_prompt`/running when auto-approve is on, else park at the
 /// approval gate.
-pub(super) fn apply_outline_and_gate(job: &mut movie::MovieJob, outline: &[String]) -> Result<(), AppError> {
+pub(super) fn apply_outline_and_gate(
+    job: &mut movie::MovieJob,
+    outline: &[String],
+) -> Result<(), AppError> {
     set_outline(job, outline)?;
     if job.auto_approve {
         job.phase = "scene_prompt".into();
@@ -91,7 +94,10 @@ pub(super) fn parse_outline(text: &str, n: usize) -> Vec<String> {
     lines
 }
 
-pub(super) async fn reconcile_director(state: &AppState, job: &mut movie::MovieJob) -> Result<(), AppError> {
+pub(super) async fn reconcile_director(
+    state: &AppState,
+    job: &mut movie::MovieJob,
+) -> Result<(), AppError> {
     if job.offload_cap.is_none() && job.offload_task_id.is_none() {
         if !job.expand_prompt {
             let outline = split_or_repeat_idea(&job.idea, job.scene_count as usize);
@@ -107,10 +113,18 @@ pub(super) async fn reconcile_director(state: &AppState, job: &mut movie::MovieJ
             job.scene_count
         );
         let messages = vec![
-            ChatMessage { role: "system".into(), content: job.director_system.clone() },
-            ChatMessage { role: "user".into(), content: user_content },
+            ChatMessage {
+                role: "system".into(),
+                content: job.director_system.clone(),
+            },
+            ChatMessage {
+                role: "user".into(),
+                content: user_content,
+            },
         ];
-        let task_id = client.submit_chat(&job.director_model, messages, None, None, None, None).await?;
+        let task_id = client
+            .submit_chat(&job.director_model, messages, None, None, None, None)
+            .await?;
         state.watch.track(&task_id.cap, &task_id.id).await;
         job.offload_cap = Some(task_id.cap);
         job.offload_task_id = Some(task_id.id);
@@ -163,7 +177,10 @@ pub(super) async fn reconcile_director(state: &AppState, job: &mut movie::MovieJ
         }
         "failed" => {
             job.status = "failed".into();
-            job.error = Some(task_status::extract_error_text(&poll.output, "director task failed"));
+            job.error = Some(task_status::extract_error_text(
+                &poll.output,
+                "director task failed",
+            ));
             job.offload_cap = None;
             job.offload_task_id = None;
             state.watch.untrack(&task_id.cap, &task_id.id).await;

@@ -22,7 +22,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(NudeDetectJobs::UserId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(NudeDetectJobs::UserId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(NudeDetectJobs::CreatedAt)
                             .timestamp_with_time_zone()
@@ -47,10 +51,18 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .default(0.25),
                     )
-                    .col(ColumnDef::new(NudeDetectJobs::InputImageId).big_integer().null())
+                    .col(
+                        ColumnDef::new(NudeDetectJobs::InputImageId)
+                            .big_integer()
+                            .null(),
+                    )
                     .col(ColumnDef::new(NudeDetectJobs::OffloadCap).text().null())
                     .col(ColumnDef::new(NudeDetectJobs::OffloadTaskId).text().null())
-                    .col(ColumnDef::new(NudeDetectJobs::OffloadBucketUid).text().null())
+                    .col(
+                        ColumnDef::new(NudeDetectJobs::OffloadBucketUid)
+                            .text()
+                            .null(),
+                    )
                     .col(ColumnDef::new(NudeDetectJobs::Result).text().null())
                     .col(ColumnDef::new(NudeDetectJobs::Stage).text().null())
                     .col(ColumnDef::new(NudeDetectJobs::Error).text().null())

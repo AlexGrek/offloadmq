@@ -85,7 +85,11 @@ pub async fn watch_job_ws(
     }
 }
 
-pub(super) fn send_ws_error(tx: &UnboundedSender<ServerEvent>, req_id: Option<&str>, message: &str) {
+pub(super) fn send_ws_error(
+    tx: &UnboundedSender<ServerEvent>,
+    req_id: Option<&str>,
+    message: &str,
+) {
     let _ = tx.send(ServerEvent::Error {
         req_id: req_id.map(str::to_string),
         message: message.to_string(),

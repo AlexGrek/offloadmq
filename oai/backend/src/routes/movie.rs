@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::{Path, State},
     http::StatusCode,
     response::IntoResponse,
-    Json,
 };
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +12,7 @@ use crate::{
     error::AppError,
     middleware::AuthenticatedUser,
     offload::LlmCapabilityInfo,
-    routes::job_common::{parse_id, CancelJobResponse, StartJobResponse},
+    routes::job_common::{CancelJobResponse, StartJobResponse, parse_id},
     services::movie as service,
     state::AppState,
 };
@@ -28,7 +28,10 @@ pub async fn list_capabilities(
     AuthenticatedUser(user_id): AuthenticatedUser,
 ) -> Result<Json<CapabilitiesResponse>, AppError> {
     let caps = service::list_capabilities(&state, user_id).await?;
-    Ok(Json(CapabilitiesResponse { llm: caps.llm, video: caps.video }))
+    Ok(Json(CapabilitiesResponse {
+        llm: caps.llm,
+        video: caps.video,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -76,8 +79,15 @@ pub async fn start_job(
     if !req.idea.trim().is_empty() {
         crate::services::prompt_usage::note_use(&state, user_id, "movie-idea", &req.idea).await;
     }
-    crate::services::prompt_usage::note_use(&state, user_id, "movie-director-system", director_system).await;
-    crate::services::prompt_usage::note_use(&state, user_id, "movie-scene-system", scene_system).await;
+    crate::services::prompt_usage::note_use(
+        &state,
+        user_id,
+        "movie-director-system",
+        director_system,
+    )
+    .await;
+    crate::services::prompt_usage::note_use(&state, user_id, "movie-scene-system", scene_system)
+        .await;
 
     let job_id = service::start_job(
         &state,
@@ -101,7 +111,10 @@ pub async fn start_job(
         },
     )
     .await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(job_id))))
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(job_id)),
+    ))
 }
 
 pub type JobDetailsResponse = service::MovieJobView;
@@ -111,7 +124,10 @@ pub async fn list_jobs(
     AuthenticatedUser(user_id): AuthenticatedUser,
 ) -> Result<Json<Vec<JobDetailsResponse>>, AppError> {
     let jobs = service::list_user_jobs(&state, user_id, 50).await?;
-    let out = jobs.into_iter().map(service::job_view).collect::<Result<Vec<_>, _>>()?;
+    let out = jobs
+        .into_iter()
+        .map(service::job_view)
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(Json(out))
 }
 
@@ -148,7 +164,15 @@ pub async fn approve(
     Json(body): Json<ApproveRequest>,
 ) -> Result<Json<JobDetailsResponse>, AppError> {
     let job_id = parse_id(&job_id_str, "job_id")?;
-    let job = service::approve(&state, user_id, job_id, service::ApproveParams { outline: body.outline }).await?;
+    let job = service::approve(
+        &state,
+        user_id,
+        job_id,
+        service::ApproveParams {
+            outline: body.outline,
+        },
+    )
+    .await?;
     Ok(Json(service::job_view(job)?))
 }
 

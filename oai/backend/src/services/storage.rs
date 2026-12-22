@@ -44,7 +44,12 @@ pub async fn exists(op: &Operator, path: &str) -> Result<bool, AppError> {
 pub async fn list(op: &Operator, path: &str) -> Result<Vec<String>, AppError> {
     op.list(path)
         .await
-        .map(|entries| entries.into_iter().map(|entry| entry.path().to_owned()).collect())
+        .map(|entries| {
+            entries
+                .into_iter()
+                .map(|entry| entry.path().to_owned())
+                .collect()
+        })
         .map_err(|e| AppError::Internal(format!("storage list failed: {e}")))
 }
 
@@ -75,7 +80,9 @@ pub fn parse_range(header: Option<&str>, len: u64) -> ByteRange {
     let range = match (a.parse::<u64>().ok(), b.parse::<u64>().ok()) {
         (Some(start), Some(end)) if start <= end => Some((start, end.min(len.saturating_sub(1)))),
         (Some(start), None) if b.is_empty() => Some((start, len.saturating_sub(1))),
-        (None, Some(suffix)) if a.is_empty() && suffix > 0 => Some((len.saturating_sub(suffix), len.saturating_sub(1))),
+        (None, Some(suffix)) if a.is_empty() && suffix > 0 => {
+            Some((len.saturating_sub(suffix), len.saturating_sub(1)))
+        }
         _ => return ByteRange::Full,
     };
     match range {
@@ -127,7 +134,8 @@ pub async fn stream_file(
     let h = resp.headers_mut();
     h.insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_str(content_type).unwrap_or(HeaderValue::from_static("application/octet-stream")),
+        HeaderValue::from_str(content_type)
+            .unwrap_or(HeaderValue::from_static("application/octet-stream")),
     );
     h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     h.insert(header::CONTENT_LENGTH, HeaderValue::from(end - start));
@@ -155,18 +163,41 @@ mod range_tests {
     #[tokio::test]
     async fn streams_requested_bytes_and_reports_unsatisfiable_ranges() {
         use axum::{body::to_bytes, http::StatusCode};
-        let root = std::env::temp_dir().join(format!("oai-world-stream-{}-{}", std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!(
+            "oai-world-stream-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         std::fs::create_dir(&root).unwrap();
         let builder = opendal::services::Fs::default().root(root.to_str().unwrap());
         let op = opendal::Operator::new(builder).unwrap().finish();
         op.write("scene.ply", "ply\n0123456789").await.unwrap();
-        let response = super::stream_file(&op, "scene.ply", "application/octet-stream", Some("bytes=0-3")).await.unwrap();
+        let response = super::stream_file(
+            &op,
+            "scene.ply",
+            "application/octet-stream",
+            Some("bytes=0-3"),
+        )
+        .await
+        .unwrap();
         assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
         assert_eq!(response.headers()["content-range"], "bytes 0-3/14");
         assert_eq!(response.headers()["content-length"], "4");
-        assert_eq!(to_bytes(response.into_body(), 100).await.unwrap().as_ref(), b"ply\n");
-        let response = super::stream_file(&op, "scene.ply", "application/octet-stream", Some("bytes=14-")).await.unwrap();
+        assert_eq!(
+            to_bytes(response.into_body(), 100).await.unwrap().as_ref(),
+            b"ply\n"
+        );
+        let response = super::stream_file(
+            &op,
+            "scene.ply",
+            "application/octet-stream",
+            Some("bytes=14-"),
+        )
+        .await
+        .unwrap();
         assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE);
         assert_eq!(response.headers()["content-range"], "bytes */14");
         op.delete("scene.ply").await.unwrap();

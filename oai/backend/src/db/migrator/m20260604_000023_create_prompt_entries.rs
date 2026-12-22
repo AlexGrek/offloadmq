@@ -22,7 +22,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(PromptEntries::UserId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(PromptEntries::UserId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(ColumnDef::new(PromptEntries::Bucket).text().not_null())
                     .col(ColumnDef::new(PromptEntries::Kind).text().not_null())
                     .col(ColumnDef::new(PromptEntries::Content).text().not_null())
@@ -92,7 +96,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(UserSystemPrompts::UserId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(UserSystemPrompts::UserId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(ColumnDef::new(UserSystemPrompts::Content).text().not_null())
                     .col(
                         ColumnDef::new(UserSystemPrompts::Starred)

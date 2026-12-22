@@ -188,7 +188,11 @@ async fn list_models(ctx: &ToolContext) -> Result<ToolOutput, AppError> {
         lines.push(format!(
             "- {}{} — {}",
             c.model,
-            if c.model == DEFAULT_MODEL { " (default)" } else { "" },
+            if c.model == DEFAULT_MODEL {
+                " (default)"
+            } else {
+                ""
+            },
             c.base
         ));
     }
@@ -670,7 +674,13 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(
-            (o.format.as_str(), o.background.as_str(), o.crop, o.padding, o.quality),
+            (
+                o.format.as_str(),
+                o.background.as_str(),
+                o.crop,
+                o.padding,
+                o.quality
+            ),
             ("jpeg", "#2B2B35", true, 16, Some(90))
         );
         // JPEG with no colour gets white rather than failing.
@@ -686,7 +696,10 @@ mod tests {
 
     #[test]
     fn options_are_described_for_the_notes() {
-        assert_eq!(describe_options(&BgRemoverOptions::default()), "PNG, transparent");
+        assert_eq!(
+            describe_options(&BgRemoverOptions::default()),
+            "PNG, transparent"
+        );
         let o = BgRemoverOptions {
             format: "webp".into(),
             background: "#FFFFFF".into(),
@@ -709,10 +722,16 @@ mod tests {
         for d in &defs {
             assert!(handles(d["name"].as_str().unwrap()));
         }
-        let run = defs.iter().find(|d| d["name"] == "remove_background").unwrap();
+        let run = defs
+            .iter()
+            .find(|d| d["name"] == "remove_background")
+            .unwrap();
         assert_eq!(run["inputSchema"]["properties"]["format"]["default"], "png");
         // Only the tools that change state are not read-only; delete is the destructive one.
-        let del = defs.iter().find(|d| d["name"] == "delete_bg_remover_jobs").unwrap();
+        let del = defs
+            .iter()
+            .find(|d| d["name"] == "delete_bg_remover_jobs")
+            .unwrap();
         assert_eq!(del["annotations"]["destructiveHint"], true);
     }
 }

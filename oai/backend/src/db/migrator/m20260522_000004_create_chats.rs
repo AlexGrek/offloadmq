@@ -16,7 +16,12 @@ impl MigrationTrait for Migration {
                 Table::create()
                     .table(Chats::Table)
                     .if_not_exists()
-                    .col(ColumnDef::new(Chats::Id).big_integer().not_null().primary_key())
+                    .col(
+                        ColumnDef::new(Chats::Id)
+                            .big_integer()
+                            .not_null()
+                            .primary_key(),
+                    )
                     .col(ColumnDef::new(Chats::UserId).big_integer().not_null())
                     .col(ColumnDef::new(Chats::Title).text().not_null().default(""))
                     .col(
@@ -56,7 +61,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(ChatMessages::ChatId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(ChatMessages::ChatId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(ColumnDef::new(ChatMessages::Role).text().not_null())
                     .col(
                         ColumnDef::new(ChatMessages::Content)

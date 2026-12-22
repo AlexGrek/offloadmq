@@ -138,8 +138,11 @@ async fn release_bucket<M: OffloadJobModel>(
 /// [`release_bucket`] for the finalizing paths that have no poller in hand.
 /// Untracks unconditionally (that doesn't need a poller); builds one only if
 /// there's also a bucket to release.
-async fn release_bucket_for<R>(reconciler: &R, state: &AppState, job: &<R::Entity as EntityTrait>::Model)
-where
+async fn release_bucket_for<R>(
+    reconciler: &R,
+    state: &AppState,
+    job: &<R::Entity as EntityTrait>::Model,
+) where
     R: JobReconciler,
     <R::Entity as EntityTrait>::Model: OffloadJobModel,
 {
@@ -221,9 +224,15 @@ where
         }
         "failed" => {
             let err = task_status::extract_error_text(&poll.output, reconciler.failure_fallback());
-            offload_jobs::update_status::<R::Entity>(&state.db, job.id(), "failed", None, Some(&err))
-                .await
-                .map_err(ReconcileFailure::Transient)?;
+            offload_jobs::update_status::<R::Entity>(
+                &state.db,
+                job.id(),
+                "failed",
+                None,
+                Some(&err),
+            )
+            .await
+            .map_err(ReconcileFailure::Transient)?;
             release_bucket(state, poller.as_ref(), reconciler.label(), job).await;
         }
         "canceled" => {
@@ -317,8 +326,14 @@ where
         job.offload_task_id().map(str::to_string),
     ) else {
         let message = "Canceled before OffloadMQ task was created";
-        offload_jobs::update_status::<R::Entity>(&state.db, job.id(), "canceled", None, Some(message))
-            .await?;
+        offload_jobs::update_status::<R::Entity>(
+            &state.db,
+            job.id(),
+            "canceled",
+            None,
+            Some(message),
+        )
+        .await?;
         release_bucket_for(reconciler, state, &job).await;
         return Ok(CancelOutcome {
             job_id: job.id(),
@@ -402,8 +417,8 @@ where
             Err(ReconcileFailure::Transient(e)) => {
                 if let Some(reason) = task_status::offload_task_missing_message(&e) {
                     fail_and_release(reconciler, state, &job, &reason)
-                    .await
-                    .log_warn("mark job failed");
+                        .await
+                        .log_warn("mark job failed");
                 } else {
                     tracing::warn!(
                         "{} poll failed for job {}: {e}",

@@ -122,7 +122,9 @@ struct MgmtAgent {
 }
 
 async fn list_active_nudenet_runners(state: &AppState) -> Result<Vec<ActiveRunner>, String> {
-    let settings = app_settings::get(&state.db).await.map_err(|e| e.to_string())?;
+    let settings = app_settings::get(&state.db)
+        .await
+        .map_err(|e| e.to_string())?;
     let token = settings
         .management_api_token
         .as_deref()
@@ -198,7 +200,12 @@ pub async fn start_job(
     let op = storage::operator(state)?;
     let bytes = storage::read(op, &input.storage_path).await?;
     img_client
-        .upload_bucket_file(&bucket.bucket_uid, bytes, &input.filename, &input.content_type)
+        .upload_bucket_file(
+            &bucket.bucket_uid,
+            bytes,
+            &input.filename,
+            &input.content_type,
+        )
         .await?;
 
     let chat_client = offload_factory::chat_client(state).await?;
@@ -232,7 +239,15 @@ pub async fn retry_job(state: &AppState, user_id: i64, job_id: i64) -> Result<i6
     let image_id = job
         .input_image_id
         .ok_or_else(|| AppError::BadRequest("retry requires the original input image".into()))?;
-    start_job(state, user_id, StartJobParams { threshold: job.threshold, image_id }).await
+    start_job(
+        state,
+        user_id,
+        StartJobParams {
+            threshold: job.threshold,
+            image_id,
+        },
+    )
+    .await
 }
 
 pub async fn cancel_job(
@@ -278,7 +293,9 @@ fn extract_nudenet_output(output: &Option<serde_json::Value>) -> Option<serde_js
         if v.get("results").is_some() {
             Some(v.clone())
         } else {
-            v.get("output").cloned().filter(|inner| inner.get("results").is_some())
+            v.get("output")
+                .cloned()
+                .filter(|inner| inner.get("results").is_some())
         }
     })
 }

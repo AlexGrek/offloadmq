@@ -21,7 +21,10 @@ pub async fn sync_online(
     for cap in online {
         let tags_json =
             serde_json::to_string(&cap.tags).map_err(|e| AppError::Internal(e.to_string()))?;
-        let existing = Entity::find_by_id(&cap.base).one(db).await.map_err(AppError::Database)?;
+        let existing = Entity::find_by_id(&cap.base)
+            .one(db)
+            .await
+            .map_err(AppError::Database)?;
         if let Some(row) = existing {
             let mut active: ActiveModel = row.into();
             active.tags_json = ActiveValue::Set(tags_json);

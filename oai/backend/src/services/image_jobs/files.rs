@@ -11,7 +11,9 @@ pub async fn delete_job(state: &AppState, user_id: i64, job_id: i64) -> Result<(
 
     let files = image_generation::list_job_files(&state.db, job_id).await?;
     for file in files {
-        purge_stored_image(state, &file).await.log_warn("purge stored image on job delete");
+        purge_stored_image(state, &file)
+            .await
+            .log_warn("purge stored image on job delete");
         image_generation::delete_image_file(&state.db, file.id, user_id).await?;
     }
 
@@ -32,7 +34,9 @@ pub async fn image_bytes(
     let bytes = storage::read(op, &file.storage_path).await?;
     // Videos, and cutouts whose transparency a JPEG transcode would destroy
     // (background remover), are served exactly as stored.
-    if file.content_type.starts_with("video/") || image_processing::preserves_alpha(&file.content_type) {
+    if file.content_type.starts_with("video/")
+        || image_processing::preserves_alpha(&file.content_type)
+    {
         return Ok((bytes, file.content_type));
     }
     let bytes =
@@ -237,7 +241,10 @@ pub async fn remove_user_image_any(
 }
 
 /// Removes main image and thumbnail blobs from storage (call before deleting the DB row).
-pub async fn purge_stored_image(state: &AppState, file: &image_generation::ImageFile) -> Result<(), AppError> {
+pub async fn purge_stored_image(
+    state: &AppState,
+    file: &image_generation::ImageFile,
+) -> Result<(), AppError> {
     let op = storage::operator(state)?;
     storage::delete(op, &file.storage_path).await?;
     let thumb = file
@@ -265,5 +272,8 @@ pub async fn list_user_files(
     let user = users::find_by_id(&state.db, user_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok(UserFileListing { files, used_bytes: user.used_storage_bytes })
+    Ok(UserFileListing {
+        files,
+        used_bytes: user.used_storage_bytes,
+    })
 }

@@ -22,7 +22,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(ImgUtilsJobs::UserId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(ImgUtilsJobs::UserId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(ImgUtilsJobs::CreatedAt)
                             .timestamp_with_time_zone()
@@ -44,13 +48,25 @@ impl MigrationTrait for Migration {
                     .col(ColumnDef::new(ImgUtilsJobs::Capability).text().not_null())
                     .col(ColumnDef::new(ImgUtilsJobs::Utility).text().not_null())
                     .col(ColumnDef::new(ImgUtilsJobs::Workflow).text().not_null())
-                    .col(ColumnDef::new(ImgUtilsJobs::InputImageId).big_integer().null())
-                    .col(ColumnDef::new(ImgUtilsJobs::SourceImageId).big_integer().null())
+                    .col(
+                        ColumnDef::new(ImgUtilsJobs::InputImageId)
+                            .big_integer()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImgUtilsJobs::SourceImageId)
+                            .big_integer()
+                            .null(),
+                    )
                     .col(ColumnDef::new(ImgUtilsJobs::OptionsJson).text().null())
                     .col(ColumnDef::new(ImgUtilsJobs::OffloadCap).text().null())
                     .col(ColumnDef::new(ImgUtilsJobs::OffloadTaskId).text().null())
                     .col(ColumnDef::new(ImgUtilsJobs::OutputBucketUid).text().null())
-                    .col(ColumnDef::new(ImgUtilsJobs::OutputImageId).big_integer().null())
+                    .col(
+                        ColumnDef::new(ImgUtilsJobs::OutputImageId)
+                            .big_integer()
+                            .null(),
+                    )
                     .col(ColumnDef::new(ImgUtilsJobs::Stage).text().null())
                     .col(ColumnDef::new(ImgUtilsJobs::Error).text().null())
                     .foreign_key(

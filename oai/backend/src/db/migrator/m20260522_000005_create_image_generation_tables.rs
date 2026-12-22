@@ -22,7 +22,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(ImageGenerationJobs::UserId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(ImageGenerationJobs::UserId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(ImageGenerationJobs::CreatedAt)
                             .timestamp_with_time_zone()
@@ -41,14 +45,46 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .default("created"),
                     )
-                    .col(ColumnDef::new(ImageGenerationJobs::Prompt).text().not_null())
-                    .col(ColumnDef::new(ImageGenerationJobs::NegativePrompt).text().null())
-                    .col(ColumnDef::new(ImageGenerationJobs::Capability).text().not_null())
-                    .col(ColumnDef::new(ImageGenerationJobs::Workflow).text().not_null())
-                    .col(ColumnDef::new(ImageGenerationJobs::Width).integer().not_null())
-                    .col(ColumnDef::new(ImageGenerationJobs::Height).integer().not_null())
-                    .col(ColumnDef::new(ImageGenerationJobs::Seed).big_integer().null())
-                    .col(ColumnDef::new(ImageGenerationJobs::InputImageId).big_integer().null())
+                    .col(
+                        ColumnDef::new(ImageGenerationJobs::Prompt)
+                            .text()
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImageGenerationJobs::NegativePrompt)
+                            .text()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImageGenerationJobs::Capability)
+                            .text()
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImageGenerationJobs::Workflow)
+                            .text()
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImageGenerationJobs::Width)
+                            .integer()
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImageGenerationJobs::Height)
+                            .integer()
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImageGenerationJobs::Seed)
+                            .big_integer()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImageGenerationJobs::InputImageId)
+                            .big_integer()
+                            .null(),
+                    )
                     .col(ColumnDef::new(ImageGenerationJobs::Error).text().null())
                     .foreign_key(
                         ForeignKey::create()
@@ -88,12 +124,24 @@ impl MigrationTrait for Migration {
                     .col(ColumnDef::new(ImageFiles::StoragePath).text().not_null())
                     .col(ColumnDef::new(ImageFiles::Filename).text().not_null())
                     .col(ColumnDef::new(ImageFiles::ContentType).text().not_null())
-                    .col(ColumnDef::new(ImageFiles::OriginalBytes).big_integer().null())
-                    .col(ColumnDef::new(ImageFiles::StoredBytes).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(ImageFiles::OriginalBytes)
+                            .big_integer()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImageFiles::StoredBytes)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(ColumnDef::new(ImageFiles::OriginalWidth).integer().null())
                     .col(ColumnDef::new(ImageFiles::OriginalHeight).integer().null())
                     .col(ColumnDef::new(ImageFiles::StoredWidth).integer().not_null())
-                    .col(ColumnDef::new(ImageFiles::StoredHeight).integer().not_null())
+                    .col(
+                        ColumnDef::new(ImageFiles::StoredHeight)
+                            .integer()
+                            .not_null(),
+                    )
                     .col(ColumnDef::new(ImageFiles::ExifOrientation).integer().null())
                     .col(ColumnDef::new(ImageFiles::Rescaled).boolean().not_null())
                     .col(ColumnDef::new(ImageFiles::Reencoded).boolean().not_null())
@@ -153,7 +201,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(ImagePipelineEvents::JobId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(ImagePipelineEvents::JobId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(ColumnDef::new(ImagePipelineEvents::Step).text().not_null())
                     .col(ColumnDef::new(ImagePipelineEvents::State).text().not_null())
                     .col(ColumnDef::new(ImagePipelineEvents::Details).text().null())
@@ -194,18 +246,42 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(ImageOffloadTasks::JobId).big_integer().not_null())
-                    .col(ColumnDef::new(ImageOffloadTasks::OffloadCap).text().not_null())
-                    .col(ColumnDef::new(ImageOffloadTasks::OffloadTaskId).text().not_null())
+                    .col(
+                        ColumnDef::new(ImageOffloadTasks::JobId)
+                            .big_integer()
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImageOffloadTasks::OffloadCap)
+                            .text()
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImageOffloadTasks::OffloadTaskId)
+                            .text()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(ImageOffloadTasks::SubmitPayload)
                             .text()
                             .not_null(),
                     )
-                    .col(ColumnDef::new(ImageOffloadTasks::LastPollStatus).text().null())
-                    .col(ColumnDef::new(ImageOffloadTasks::LastPollStage).text().null())
+                    .col(
+                        ColumnDef::new(ImageOffloadTasks::LastPollStatus)
+                            .text()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(ImageOffloadTasks::LastPollStage)
+                            .text()
+                            .null(),
+                    )
                     .col(ColumnDef::new(ImageOffloadTasks::LastPollLog).text().null())
-                    .col(ColumnDef::new(ImageOffloadTasks::LastPollOutput).text().null())
+                    .col(
+                        ColumnDef::new(ImageOffloadTasks::LastPollOutput)
+                            .text()
+                            .null(),
+                    )
                     .col(
                         ColumnDef::new(ImageOffloadTasks::SubmittedAt)
                             .timestamp_with_time_zone()

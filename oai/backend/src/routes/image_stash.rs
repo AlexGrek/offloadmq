@@ -3,17 +3,17 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::{Path, State},
     http::StatusCode,
     response::IntoResponse,
-    Json,
 };
 use serde_json::Value;
 
 use crate::{
     error::AppError,
     middleware::AuthenticatedUser,
-    routes::job_common::{parse_id, StartJobResponse},
+    routes::job_common::{StartJobResponse, parse_id},
     services::image_stash::{self, StashEntryView},
     state::AppState,
 };

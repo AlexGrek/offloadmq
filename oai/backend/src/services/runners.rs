@@ -70,23 +70,21 @@ pub async fn list_online_runners(state: &AppState) -> Result<Vec<RunnerSummary>,
 
     let mut agents: Vec<MgmtAgent> = match serde_json::from_str::<Vec<MgmtAgent>>(&body) {
         Ok(items) => items,
-        Err(primary_err) => {
-            match serde_json::from_str::<MgmtAgentsEnvelope>(&body) {
-                Ok(env) if !env.runners.is_empty() => env.runners,
-                Ok(env) if !env.agents.is_empty() => env.agents,
-                Ok(_) => {
-                    return Err(AppError::ExternalService(
-                        "management response had no runners".into(),
-                    ))
-                }
-                Err(envelope_err) => {
-                    let preview = body.chars().take(220).collect::<String>();
-                    return Err(AppError::ExternalService(format!(
-                        "failed to parse management runners response (array_err: {primary_err}; envelope_err: {envelope_err}; body_preview: {preview})"
-                    )));
-                }
+        Err(primary_err) => match serde_json::from_str::<MgmtAgentsEnvelope>(&body) {
+            Ok(env) if !env.runners.is_empty() => env.runners,
+            Ok(env) if !env.agents.is_empty() => env.agents,
+            Ok(_) => {
+                return Err(AppError::ExternalService(
+                    "management response had no runners".into(),
+                ));
             }
-        }
+            Err(envelope_err) => {
+                let preview = body.chars().take(220).collect::<String>();
+                return Err(AppError::ExternalService(format!(
+                    "failed to parse management runners response (array_err: {primary_err}; envelope_err: {envelope_err}; body_preview: {preview})"
+                )));
+            }
+        },
     };
 
     agents.sort_by(|a, b| {

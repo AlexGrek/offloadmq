@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     db::llm_compare,
     error::AppError,
-    offload::{base_capability, task_status, ChatMessage, OffloadClient, TaskId},
+    offload::{ChatMessage, OffloadClient, TaskId, base_capability, task_status},
     services::{llm_text_capabilities, offload_factory, offload_job::CancelOutcome},
     state::AppState,
 };
@@ -86,7 +86,11 @@ fn recompute_job_status(slots: &[CompareSlot]) -> (String, Option<String>) {
     }
 }
 
-async fn poll_one_slot(state: &AppState, client: &OffloadClient, slot: &mut CompareSlot) -> Result<(), AppError> {
+async fn poll_one_slot(
+    state: &AppState,
+    client: &OffloadClient,
+    slot: &mut CompareSlot,
+) -> Result<(), AppError> {
     if task_status::is_terminal(&slot.status) {
         return Ok(());
     }
@@ -186,7 +190,9 @@ pub async fn start_job(
     for model in &req.models {
         let cap = normalize_capability(model);
         if cap == "llm." || !seen.insert(cap.clone()) {
-            return Err(AppError::BadRequest("each model must be a unique llm capability".into()));
+            return Err(AppError::BadRequest(
+                "each model must be a unique llm capability".into(),
+            ));
         }
     }
 
@@ -222,7 +228,10 @@ pub async fn start_job(
     let messages = build_messages(req.system_prompt.trim(), user_prompt);
 
     for slot in slots.iter_mut() {
-        match client.submit_chat(&slot.model, messages.clone(), None, None, None, None).await {
+        match client
+            .submit_chat(&slot.model, messages.clone(), None, None, None, None)
+            .await
+        {
             Ok(task_id) => {
                 slot.status = "submitted".into();
                 state.watch.track(&task_id.cap, &task_id.id).await;
@@ -319,7 +328,11 @@ pub async fn cancel_job(
 
     Ok(CancelOutcome {
         job_id,
-        status: if canceled_any { "canceled".into() } else { status },
+        status: if canceled_any {
+            "canceled".into()
+        } else {
+            status
+        },
         message: "Compare run canceled".into(),
     })
 }
@@ -368,14 +381,13 @@ pub async fn retry_job(state: &AppState, user_id: i64, job_id: i64) -> Result<i6
     .await
 }
 
-pub async fn run_background_reconcile_pass(
-    state: &AppState,
-    batch: u64,
-) -> Result<(), AppError> {
+pub async fn run_background_reconcile_pass(state: &AppState, batch: u64) -> Result<(), AppError> {
     let jobs = llm_compare::list_inflight_jobs(&state.db, batch).await?;
     for job in jobs {
         if let Ok(mut slots) = parse_slots(&job.slots_json) {
-            reconcile_slots(state, job.id, &mut slots).await.log_warn("reconcile llm_compare slots");
+            reconcile_slots(state, job.id, &mut slots)
+                .await
+                .log_warn("reconcile llm_compare slots");
         }
     }
     Ok(())

@@ -77,7 +77,10 @@ pub struct NewJobInput<'a> {
     pub input_image_id: i64,
 }
 
-pub async fn create_job(db: &DatabaseConnection, input: NewJobInput<'_>) -> Result<WorldJob, AppError> {
+pub async fn create_job(
+    db: &DatabaseConnection,
+    input: NewJobInput<'_>,
+) -> Result<WorldJob, AppError> {
     let now = chrono::Utc::now().fixed_offset();
     world_jobs::ActiveModel {
         id: ActiveValue::Set(input.id),
@@ -108,7 +111,11 @@ pub async fn create_job(db: &DatabaseConnection, input: NewJobInput<'_>) -> Resu
 
 /// Capabilities of the user's last `limit` worlds, newest first — the "most used"
 /// ranking of the generator picker.
-pub async fn recent_job_capabilities(db: &DatabaseConnection, user_id: i64, limit: u64) -> Result<Vec<String>, AppError> {
+pub async fn recent_job_capabilities(
+    db: &DatabaseConnection,
+    user_id: i64,
+    limit: u64,
+) -> Result<Vec<String>, AppError> {
     WorldJobEntity::find()
         .select_only()
         .column(world_jobs::Column::Capability)
@@ -122,7 +129,10 @@ pub async fn recent_job_capabilities(db: &DatabaseConnection, user_id: i64, limi
 }
 
 /// The user's in-flight jobs, newest first — the Progress drawer's feed.
-pub async fn list_user_active(db: &DatabaseConnection, user_id: i64) -> Result<Vec<WorldJob>, AppError> {
+pub async fn list_user_active(
+    db: &DatabaseConnection,
+    user_id: i64,
+) -> Result<Vec<WorldJob>, AppError> {
     WorldJobEntity::find()
         .filter(world_jobs::Column::UserId.eq(user_id))
         .filter(world_jobs::Column::Status.is_not_in(["completed", "failed", "canceled"]))
@@ -143,7 +153,10 @@ pub async fn record_progress(
 ) -> Result<(), AppError> {
     if executing {
         WorldJobEntity::update_many()
-            .col_expr(world_jobs::Column::StartedAt, Expr::value(chrono::Utc::now().fixed_offset()))
+            .col_expr(
+                world_jobs::Column::StartedAt,
+                Expr::value(chrono::Utc::now().fixed_offset()),
+            )
             .filter(world_jobs::Column::Id.eq(job_id))
             .filter(world_jobs::Column::StartedAt.is_null())
             .exec(db)
@@ -169,7 +182,11 @@ pub struct WorldResult<'a> {
 }
 
 /// Attach the stored world and flip the job to `completed`.
-pub async fn set_result(db: &DatabaseConnection, job_id: i64, r: WorldResult<'_>) -> Result<(), AppError> {
+pub async fn set_result(
+    db: &DatabaseConnection,
+    job_id: i64,
+    r: WorldResult<'_>,
+) -> Result<(), AppError> {
     world_jobs::ActiveModel {
         id: ActiveValue::Set(job_id),
         status: ActiveValue::Set("completed".to_string()),

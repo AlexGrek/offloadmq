@@ -354,7 +354,9 @@ pub async fn start_for_app(
         } else {
             App::ImageCycles
         };
-        p.describe_prompt = prompt_defaults::get(&state.db, user).await?.resolve(prompt_app);
+        p.describe_prompt = prompt_defaults::get(&state.db, user)
+            .await?
+            .resolve(prompt_app);
     }
     if app == "generator-improver" {
         let target = p
@@ -599,7 +601,7 @@ async fn submit(
                     high_priority: false,
                     priority: Default::default(),
                     prompt_template: step.prompt_template.clone(),
-        workflow_params: Default::default(),
+                    workflow_params: Default::default(),
                 },
                 true,
             )
@@ -1496,13 +1498,21 @@ mod tests {
         steps[0].output_image_id = Some("80".into());
         prepare(&p, &mut steps, 1).unwrap();
         assert_eq!(steps[1].input_image_id.as_deref(), Some("80"));
-        assert!(steps[1].prompt.contains("complete, standalone txt2img prompt"));
+        assert!(
+            steps[1]
+                .prompt
+                .contains("complete, standalone txt2img prompt")
+        );
         assert!(steps[1].prompt.contains("Desired image: A fox in a forest"));
-        steps[1].improve_prompt = Some("A sharp, anatomically accurate fox in a misty forest".into());
+        steps[1].improve_prompt =
+            Some("A sharp, anatomically accurate fox in a misty forest".into());
         prepare(&p, &mut steps, 2).unwrap();
         assert!(steps[2].input_image_id.is_none());
         assert_eq!(generation_workflow(&p), "txt2img");
-        assert_eq!(steps[2].prompt, "A sharp, anatomically accurate fox in a misty forest");
+        assert_eq!(
+            steps[2].prompt,
+            "A sharp, anatomically accurate fox in a misty forest"
+        );
         steps[2].output_image_id = Some("81".into());
         prepare(&p, &mut steps, 3).unwrap();
         assert_eq!(steps[3].input_image_id.as_deref(), Some("81"));
@@ -1515,7 +1525,10 @@ mod tests {
     #[test]
     fn old_improver_params_keep_img2img_workflow() {
         let mut value = serde_json::to_value(params()).unwrap();
-        value.as_object_mut().unwrap().remove("improvement_workflow");
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("improvement_workflow");
         value["expected_quality"] = serde_json::json!(95);
         let legacy: Params = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(generation_workflow(&legacy), "img2img");

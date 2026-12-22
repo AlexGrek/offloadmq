@@ -49,8 +49,12 @@ pub async fn list_imggen_capabilities(
         return imggen_capabilities::list_for_display(&state.db, &online_bases, &usage).await;
     }
 
-    let client =
-        OffloadClient::new(state.http.clone(), settings.offloadmq_url, api_key, state.watch.clone());
+    let client = OffloadClient::new(
+        state.http.clone(),
+        settings.offloadmq_url,
+        api_key,
+        state.watch.clone(),
+    );
     let now = chrono::Utc::now().to_rfc3339();
     let online_caps: Vec<LlmCapabilityInfo> = client
         .list_capabilities_with_prefix("imggen.")
@@ -170,7 +174,8 @@ pub(super) async fn collect_details(
     let job_ids: Vec<i64> = jobs.iter().map(|j| j.id).collect();
 
     let all_files = image_generation::list_job_files_for_jobs(&state.db, &job_ids).await?;
-    let all_events = image_generation::list_pipeline_events_for_jobs(&state.db, &job_ids, scope).await?;
+    let all_events =
+        image_generation::list_pipeline_events_for_jobs(&state.db, &job_ids, scope).await?;
     let all_offload = image_generation::list_offload_tasks_for_jobs(&state.db, &job_ids).await?;
 
     let mut files_by_job: HashMap<i64, Vec<image_generation::ImageFile>> = HashMap::new();
@@ -215,5 +220,8 @@ pub(super) async fn output_files(
     job_id: i64,
 ) -> Result<Vec<image_generation::ImageFile>, AppError> {
     let files = limit_job_output_files(image_generation::list_job_files(&state.db, job_id).await?);
-    Ok(files.into_iter().filter(|f| f.direction == "output").collect())
+    Ok(files
+        .into_iter()
+        .filter(|f| f.direction == "output")
+        .collect())
 }

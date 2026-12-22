@@ -48,7 +48,8 @@ async fn run_pass(state: &AppState) -> Result<(), AppError> {
 
 async fn prune_pipeline_events(state: &AppState) -> Result<(), AppError> {
     let job_ids =
-        image_generation::jobs_with_excess_pipeline_events(&state.db, KEEP_PER_JOB, JOB_BATCH).await?;
+        image_generation::jobs_with_excess_pipeline_events(&state.db, KEEP_PER_JOB, JOB_BATCH)
+            .await?;
     if job_ids.is_empty() {
         return Ok(());
     }
@@ -56,15 +57,15 @@ async fn prune_pipeline_events(state: &AppState) -> Result<(), AppError> {
     let mut total_deleted = 0u64;
     for job_id in job_ids {
         total_deleted +=
-            image_generation::prune_pipeline_events_for_job(&state.db, job_id, KEEP_PER_JOB).await?;
+            image_generation::prune_pipeline_events_for_job(&state.db, job_id, KEEP_PER_JOB)
+                .await?;
     }
     tracing::info!("pipeline events cleanup removed {total_deleted} stale event row(s)");
     Ok(())
 }
 
 async fn prune_worker_logs(state: &AppState) -> Result<(), AppError> {
-    let deleted =
-        image_worker_logs::delete_older_than(&state.db, WORKER_LOG_MAX_AGE_DAYS).await?;
+    let deleted = image_worker_logs::delete_older_than(&state.db, WORKER_LOG_MAX_AGE_DAYS).await?;
     if deleted > 0 {
         tracing::info!(
             "worker log cleanup removed {deleted} row(s) older than {WORKER_LOG_MAX_AGE_DAYS} days"

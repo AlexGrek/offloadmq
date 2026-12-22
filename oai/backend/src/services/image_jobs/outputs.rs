@@ -40,8 +40,14 @@ pub async fn store_offload_output_image(
     user_id: i64,
     out: OffloadOutputImage<'_>,
 ) -> Result<image_generation::ImageFile, AppError> {
-    let OffloadOutputImage { source, output_bucket, image, metadata_text, max_edge, exif_source } =
-        out;
+    let OffloadOutputImage {
+        source,
+        output_bucket,
+        image,
+        metadata_text,
+        max_edge,
+        exif_source,
+    } = out;
     storage::operator(state)?;
     let file_uid = image["file_uid"].as_str();
     let filename = image["filename"]
@@ -264,7 +270,12 @@ pub(super) fn buckets_in_submit_payload(raw: &str) -> Vec<String> {
         .map(|s| vec![s.to_string()])
         .unwrap_or_default();
     if let Some(inputs) = payload["file_bucket"].as_array() {
-        buckets.extend(inputs.iter().filter_map(|v| v.as_str()).map(ToOwned::to_owned));
+        buckets.extend(
+            inputs
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(ToOwned::to_owned),
+        );
     }
     buckets
 }
@@ -288,7 +299,10 @@ pub(super) async fn release_job_buckets(state: &AppState, job_id: i64) {
             return;
         }
     };
-    state.watch.untrack(&offload.offload_cap, &offload.offload_task_id).await;
+    state
+        .watch
+        .untrack(&offload.offload_cap, &offload.offload_task_id)
+        .await;
     let buckets = buckets_in_submit_payload(&offload.submit_payload);
     if buckets.is_empty() {
         return;
@@ -307,7 +321,9 @@ pub(super) async fn release_job_buckets(state: &AppState, job_id: i64) {
     }
 }
 
-pub(super) fn output_bucket_of(offload: &image_generation::ImageOffloadTask) -> Result<String, AppError> {
+pub(super) fn output_bucket_of(
+    offload: &image_generation::ImageOffloadTask,
+) -> Result<String, AppError> {
     let submit_payload: Value = serde_json::from_str(&offload.submit_payload)
         .map_err(|e| AppError::Internal(format!("invalid submit payload in db: {e}")))?;
     submit_payload["output_bucket"]
@@ -347,7 +363,10 @@ pub(super) fn limit_job_output_files(
         .filter(|f| f.direction == "output")
         .max_by_key(|f| (f.content_type.starts_with("video/"), f.created_at, f.id))
         .cloned();
-    let mut kept: Vec<_> = files.into_iter().filter(|f| f.direction != "output").collect();
+    let mut kept: Vec<_> = files
+        .into_iter()
+        .filter(|f| f.direction != "output")
+        .collect();
     if let Some(out) = last_output {
         kept.push(out);
     }
@@ -430,9 +449,7 @@ pub(super) async fn store_output_video(
     )
     .await?;
     if let Err(e) = record_image_generation_parameters(state, user_id, job, &filename).await {
-        tracing::warn!(
-            "failed to record generation parameters for video {file_id}: {e}"
-        );
+        tracing::warn!("failed to record generation parameters for video {file_id}: {e}");
     }
     recalc_user_storage(state, user_id).await?;
     record_event(
@@ -469,18 +486,18 @@ pub(super) async fn store_output_image(
         image_processing::process_inpainting_png(bytes, false).await?
     } else {
         process_output_image(
-        client,
-        output_bucket,
-        image,
-        file_uid,
-        job.prompt.trim(),
-        if params.upscale.is_some() {
-            image_processing::NO_MAX_EDGE
-        } else {
-            image_processing::MAX_GENERATED_EDGE
-        },
-        None,
-    )
+            client,
+            output_bucket,
+            image,
+            file_uid,
+            job.prompt.trim(),
+            if params.upscale.is_some() {
+                image_processing::NO_MAX_EDGE
+            } else {
+                image_processing::MAX_GENERATED_EDGE
+            },
+            None,
+        )
         .await?
     };
 
@@ -508,10 +525,9 @@ pub(super) async fn store_output_image(
     )
     .await?;
     // Keyed by the *stored* name, which is what the Files page looks properties up by.
-    if let Err(e) = record_image_generation_parameters(state, user_id, job, &stored.filename).await {
-        tracing::warn!(
-            "failed to record generation parameters for image {image_id}: {e}"
-        );
+    if let Err(e) = record_image_generation_parameters(state, user_id, job, &stored.filename).await
+    {
+        tracing::warn!("failed to record generation parameters for image {image_id}: {e}");
     }
     record_event(
         state,
@@ -531,8 +547,8 @@ pub(super) async fn record_image_generation_parameters(
     filename: &str,
 ) -> Result<(), AppError> {
     let pipeline = pipeline_params_for_job(job);
-    let pipeline_value = serde_json::to_value(&pipeline)
-        .unwrap_or(serde_json::Value::Object(Default::default()));
+    let pipeline_value =
+        serde_json::to_value(&pipeline).unwrap_or(serde_json::Value::Object(Default::default()));
     let parameters = serde_json::json!({
         "source": "image",
         "job_id": job.id.to_string(),
@@ -588,7 +604,8 @@ pub(super) async fn process_output_image(
         )
         .await
     } else {
-        let (bytes, content_type) = download_with_retries(client, output_bucket, file_uid, 3).await?;
+        let (bytes, content_type) =
+            download_with_retries(client, output_bucket, file_uid, 3).await?;
         image_processing::process_generated_image_async(
             bytes,
             Some(content_type),
@@ -689,10 +706,25 @@ pub(super) async fn reconcile_job_outputs_if_missing(
     }
 
     match fetch_and_store_outputs(state, user_id, job, None).await {
-        Ok(()) => record_event(state, job.id, "download.reconcile", "ok", Some("reconcile success")).await,
+        Ok(()) => {
+            record_event(
+                state,
+                job.id,
+                "download.reconcile",
+                "ok",
+                Some("reconcile success"),
+            )
+            .await
+        }
         Err(e) => {
-            record_event(state, job.id, "download.reconcile", "error", Some(&format!("reconcile failed: {e}")))
-                .await
+            record_event(
+                state,
+                job.id,
+                "download.reconcile",
+                "error",
+                Some(&format!("reconcile failed: {e}")),
+            )
+            .await
         }
     }
 }

@@ -11,7 +11,9 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    db::{entities::music_generation_jobs::Entity as MusicJobEntity, music_generation, offload_jobs},
+    db::{
+        entities::music_generation_jobs::Entity as MusicJobEntity, music_generation, offload_jobs,
+    },
     error::AppError,
     offload::task_status::{NormalizedPoll, OffloadPoller},
     services::{
@@ -92,7 +94,10 @@ impl JobReconciler for MusicGenReconciler {
             .and_then(|v| v.as_array())
             .cloned()
             .unwrap_or_default();
-        let result_seed = output.get("seed").and_then(|v| v.as_i64()).map(|s| s as i32);
+        let result_seed = output
+            .get("seed")
+            .and_then(|v| v.as_i64())
+            .map(|s| s as i32);
 
         let image_client = offload_factory::image_client(state).await?;
         let op = storage::operator(state)?;
@@ -273,7 +278,9 @@ pub async fn delete_job(state: &AppState, user_id: i64, job_id: i64) -> Result<(
         && let Ok(op) = storage::operator(state)
     {
         for track in &tracks {
-            storage::delete(op, &track.storage_path).await.log_warn("delete music track");
+            storage::delete(op, &track.storage_path)
+                .await
+                .log_warn("delete music track");
         }
     }
     offload_jobs::delete_job::<MusicJobEntity>(&state.db, job_id, user_id).await
@@ -372,5 +379,6 @@ fn audio_ext_from_content_type(ct: &str) -> &'static str {
 }
 
 pub fn parse_audio_files(json: Option<&str>) -> Vec<AudioFileRecord> {
-    json.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default()
+    json.and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_default()
 }

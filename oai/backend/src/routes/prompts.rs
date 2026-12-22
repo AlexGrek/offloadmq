@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, Query, State},
-    http::{header, HeaderValue, StatusCode},
-    response::IntoResponse,
     Json,
+    extract::{Path, Query, State},
+    http::{HeaderValue, StatusCode, header},
+    response::IntoResponse,
 };
 use serde::{Deserialize, Serialize};
 
@@ -79,12 +79,15 @@ fn to_dto(m: prompts::PromptEntry) -> PromptEntryDto {
         created_at: m.created_at.to_rfc3339(),
         last_used_at: m.last_used_at.to_rfc3339(),
         updated_at: m.updated_at.to_rfc3339(),
-        preview_version: m.preview_updated_at.map(|t| t.timestamp_millis().to_string()),
+        preview_version: m
+            .preview_updated_at
+            .map(|t| t.timestamp_millis().to_string()),
     }
 }
 
 fn parse_id(id: &str) -> Result<i64, AppError> {
-    id.parse().map_err(|_| AppError::BadRequest("invalid id".into()))
+    id.parse()
+        .map_err(|_| AppError::BadRequest("invalid id".into()))
 }
 
 /// `GET /api/prompts/{bucket}` — recent + starred for one bucket, all at once.
@@ -154,8 +157,14 @@ pub async fn star(
     Path(bucket): Path<String>,
     Json(req): Json<ContentRequest>,
 ) -> Result<Json<PromptItem>, AppError> {
-    let row = prompts::add_starred(&state.db, || state.next_id(), user_id, &bucket, &req.content)
-        .await?;
+    let row = prompts::add_starred(
+        &state.db,
+        || state.next_id(),
+        user_id,
+        &bucket,
+        &req.content,
+    )
+    .await?;
     Ok(Json(to_item(row)))
 }
 
@@ -196,7 +205,10 @@ pub async fn get_preview(
     Ok((
         [
             (header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg")),
-            (header::CACHE_CONTROL, crate::middleware::cache::IMMUTABLE_PRIVATE),
+            (
+                header::CACHE_CONTROL,
+                crate::middleware::cache::IMMUTABLE_PRIVATE,
+            ),
         ],
         bytes,
     ))

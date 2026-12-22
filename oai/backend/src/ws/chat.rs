@@ -5,11 +5,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use futures::StreamExt;
-use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::interval;
 
 use crate::middleware::AuthenticatedUser;
@@ -124,7 +124,16 @@ async fn handle_text(
         ClientCommand::ListCapabilities { req_id } => {
             chat::list_capabilities(req_id, tx, state).await;
         }
-        ClientCommand::Chat { req_id, capability, chat_id, content, attachment_ids, timeout_secs, max_wait_secs, runtime_secs } => {
+        ClientCommand::Chat {
+            req_id,
+            capability,
+            chat_id,
+            content,
+            attachment_ids,
+            timeout_secs,
+            max_wait_secs,
+            runtime_secs,
+        } => {
             let req = chat::ChatRequest {
                 req_id,
                 capability,

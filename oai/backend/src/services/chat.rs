@@ -14,7 +14,7 @@ use crate::db::chats as db_chats;
 use crate::db::chats::ChatKind;
 use crate::db::llm_capabilities;
 use crate::error::{AppError, ResultExt};
-use crate::offload::{task_status, ChatMessage, LlmCapabilityInfo, OffloadClient, TaskId};
+use crate::offload::{ChatMessage, LlmCapabilityInfo, OffloadClient, TaskId, task_status};
 use crate::services::chat_attachments;
 use crate::services::offload_factory;
 use crate::state::AppState;
@@ -84,13 +84,18 @@ pub async fn list_capabilities(
 ) {
     match load_capabilities(state).await {
         Ok(capabilities) => {
-            let _ = tx.send(ServerEvent::Capabilities { req_id, capabilities });
+            let _ = tx.send(ServerEvent::Capabilities {
+                req_id,
+                capabilities,
+            });
         }
         Err(e) => send_error(tx, &req_id, &e.to_string()),
     }
 }
 
-pub(crate) async fn load_capabilities(state: &AppState) -> Result<Vec<LlmCapabilityInfo>, AppError> {
+pub(crate) async fn load_capabilities(
+    state: &AppState,
+) -> Result<Vec<LlmCapabilityInfo>, AppError> {
     let client = offload_factory::chat_client(state).await?;
     let online = client.list_llm_capabilities().await?;
     llm_capabilities::sync_online(&state.db, &online).await?;
@@ -140,7 +145,10 @@ async fn run_chat(
     state: &Arc<AppState>,
     user_id: i64,
 ) -> Result<(), String> {
-    let chat_id: i64 = req.chat_id.parse().map_err(|_| "invalid chat_id".to_string())?;
+    let chat_id: i64 = req
+        .chat_id
+        .parse()
+        .map_err(|_| "invalid chat_id".to_string())?;
     let turn = submit_turn(
         state,
         user_id,
@@ -289,7 +297,9 @@ pub async fn submit_turn(
     };
     let capability = crate::offload::base_capability(&capability).to_string();
     if !capability.starts_with("llm.") {
-        return Err(AppError::BadRequest("capability must be an llm.* model".into()));
+        return Err(AppError::BadRequest(
+            "capability must be an llm.* model".into(),
+        ));
     }
 
     let system_prompt = effective_system_prompt(state, &chat).await?;
@@ -297,7 +307,13 @@ pub async fn submit_turn(
     // so it's reusable across chats without the frontend issuing a second request.
     // Persona prompts belong to the persona, not the shared library.
     if kind != db_chats::ChatKind::Persona && !system_prompt.trim().is_empty() {
-        crate::services::prompt_usage::note_use(state, user_id, kind.system_prompt_bucket(), &system_prompt).await;
+        crate::services::prompt_usage::note_use(
+            state,
+            user_id,
+            kind.system_prompt_bucket(),
+            &system_prompt,
+        )
+        .await;
     }
 
     // A turn with only attachments still needs non-empty user content so it
@@ -340,9 +356,13 @@ pub async fn submit_turn(
 
     if chat.title.is_empty() {
         let title = stored_content.chars().take(50).collect::<String>();
-        db_chats::set_title(&state.db, chat_id, &title).await.log_warn("set chat title");
+        db_chats::set_title(&state.db, chat_id, &title)
+            .await
+            .log_warn("set chat title");
     } else {
-        db_chats::touch_chat(&state.db, chat_id).await.log_warn("touch chat");
+        db_chats::touch_chat(&state.db, chat_id)
+            .await
+            .log_warn("touch chat");
     }
 
     // Full persisted thread (including the message we just saved), chronological.
@@ -426,8 +446,18 @@ async fn poll_loop(
         if let Some(limit) = deadline_secs
             && started_at.elapsed().as_secs() >= limit
         {
-            client.cancel_task(&task_id).await.log_warn("cancel chat task");
-            finish_failure(&state, &tx, &ctx, "Task timed out waiting for result".to_string(), None).await;
+            client
+                .cancel_task(&task_id)
+                .await
+                .log_warn("cancel chat task");
+            finish_failure(
+                &state,
+                &tx,
+                &ctx,
+                "Task timed out waiting for result".to_string(),
+                None,
+            )
+            .await;
             return;
         }
 
@@ -453,11 +483,22 @@ async fn poll_loop(
 
         match resp.status.as_str() {
             "completed" => {
-                finish_success(&state, &tx, &ctx, task_status::extract_llm_text(&resp.output), resp.log).await;
+                finish_success(
+                    &state,
+                    &tx,
+                    &ctx,
+                    task_status::extract_llm_text(&resp.output),
+                    resp.log,
+                )
+                .await;
                 return;
             }
             "failed" => {
-                let reason = task_status::describe_failure(&resp.output, resp.log.as_deref(), resp.stage.as_deref());
+                let reason = task_status::describe_failure(
+                    &resp.output,
+                    resp.log.as_deref(),
+                    resp.stage.as_deref(),
+                );
                 tracing::warn!(cap = %ctx.cap, task_id = %ctx.id, chat_id = ctx.chat_id, "chat task failed: {reason}");
                 finish_failure(&state, &tx, &ctx, reason, resp.log).await;
                 return;
@@ -467,7 +508,10 @@ async fn poll_loop(
                 return;
             }
             "cancelRequested" => {
-                client.cancel_task(&task_id).await.log_warn("cancel chat task");
+                client
+                    .cancel_task(&task_id)
+                    .await
+                    .log_warn("cancel chat task");
                 let stream_log = progress_stream_text(&resp);
                 let _ = tx.send(ServerEvent::TaskProgress {
                     req_id: ctx.req_id.clone(),
@@ -507,7 +551,9 @@ async fn finish_success(
     db_chats::finalize_message(&state.db, ctx.assistant_msg_id, &text, "complete")
         .await
         .log_warn("finalize chat reply (chat_worker will retry)");
-    db_chats::touch_chat(&state.db, ctx.chat_id).await.log_warn("touch chat");
+    db_chats::touch_chat(&state.db, ctx.chat_id)
+        .await
+        .log_warn("touch chat");
     state.watch.untrack(&ctx.cap, &ctx.id).await;
     let _ = tx.send(ServerEvent::TaskResult {
         req_id: ctx.req_id.clone(),
@@ -553,7 +599,8 @@ pub async fn run_background_reconcile_pass(
     batch_size: u64,
 ) -> Result<(), AppError> {
     let mut after_id = None;
-    let mut pending = db_chats::list_pending_assistant_messages(&state.db, after_id, batch_size).await?;
+    let mut pending =
+        db_chats::list_pending_assistant_messages(&state.db, after_id, batch_size).await?;
     if pending.is_empty() {
         return Ok(());
     }
@@ -568,7 +615,8 @@ pub async fn run_background_reconcile_pass(
             }
         }
         // Long-lived queued turns must not block later replies from being reconciled.
-        pending = db_chats::list_pending_assistant_messages(&state.db, after_id, batch_size).await?;
+        pending =
+            db_chats::list_pending_assistant_messages(&state.db, after_id, batch_size).await?;
         if pending.is_empty() {
             break;
         }
@@ -594,7 +642,9 @@ pub async fn get_message_reconciled(
         return Ok(msg);
     }
     let client = offload_factory::chat_client(state).await?;
-    if let Err(e) = reconcile_pending_message(state, &client, &msg, ChatKind::from_stored(&chat.kind)).await {
+    if let Err(e) =
+        reconcile_pending_message(state, &client, &msg, ChatKind::from_stored(&chat.kind)).await
+    {
         tracing::debug!(message_id, "chat message poll: {e}");
     }
     db_chats::get_message(&state.db, chat_id, message_id)
@@ -614,7 +664,8 @@ async fn reconcile_pending_message(
     };
     let task_id = TaskId { cap, id };
     let aged_out = kind != ChatKind::PromptStudio
-        && chrono::Utc::now().fixed_offset() - msg.created_at > chrono::Duration::seconds(RECONCILE_DEADLINE_SECS);
+        && chrono::Utc::now().fixed_offset() - msg.created_at
+            > chrono::Duration::seconds(RECONCILE_DEADLINE_SECS);
 
     let resp = match client.poll_task(&task_id).await {
         Ok(r) => r,
@@ -634,16 +685,26 @@ async fn reconcile_pending_message(
 
     match resp.status.as_str() {
         "completed" => {
-            db_chats::finalize_message(&state.db, msg.id, &task_status::extract_llm_text(&resp.output), "complete")
-                .await?;
-            db_chats::touch_chat(&state.db, msg.chat_id).await.log_warn("touch chat");
+            db_chats::finalize_message(
+                &state.db,
+                msg.id,
+                &task_status::extract_llm_text(&resp.output),
+                "complete",
+            )
+            .await?;
+            db_chats::touch_chat(&state.db, msg.chat_id)
+                .await
+                .log_warn("touch chat");
             state.watch.untrack(&task_id.cap, &task_id.id).await;
         }
         "failed" => {
-            let reason = task_status::describe_failure(&resp.output, resp.log.as_deref(), resp.stage.as_deref());
+            let reason = task_status::describe_failure(
+                &resp.output,
+                resp.log.as_deref(),
+                resp.stage.as_deref(),
+            );
             tracing::warn!(cap = %task_id.cap, task_id = %task_id.id, chat_id = msg.chat_id, "chat task failed: {reason}");
-            db_chats::finalize_message(&state.db, msg.id, &reason, "failed")
-                .await?;
+            db_chats::finalize_message(&state.db, msg.id, &reason, "failed").await?;
             state.watch.untrack(&task_id.cap, &task_id.id).await;
         }
         "canceled" => {
@@ -651,10 +712,16 @@ async fn reconcile_pending_message(
             state.watch.untrack(&task_id.cap, &task_id.id).await;
         }
         "cancelRequested" => {
-            client.cancel_task(&task_id).await.log_warn("cancel chat task");
+            client
+                .cancel_task(&task_id)
+                .await
+                .log_warn("cancel chat task");
         }
         _ if aged_out => {
-            client.cancel_task(&task_id).await.log_warn("cancel chat task");
+            client
+                .cancel_task(&task_id)
+                .await
+                .log_warn("cancel chat task");
             db_chats::finalize_message(
                 &state.db,
                 msg.id,
@@ -735,19 +802,25 @@ mod tests {
     #[test]
     fn resolve_timeouts_defaults_to_day_queue_wait_plus_runtime() {
         let t = resolve_timeouts(ChatKind::Chat, None, None, None);
-        assert_eq!(t, ResolvedTimeouts {
-            timeout_secs: None,
-            max_wait_secs: Some(24 * 3600),
-            runtime_secs: 15 * 60,
-            deadline_secs: Some(24 * 3600 + 15 * 60),
-        });
+        assert_eq!(
+            t,
+            ResolvedTimeouts {
+                timeout_secs: None,
+                max_wait_secs: Some(24 * 3600),
+                runtime_secs: 15 * 60,
+                deadline_secs: Some(24 * 3600 + 15 * 60),
+            }
+        );
         assert_eq!(t.deadline_secs, Some(RECONCILE_DEADLINE_SECS as u64));
     }
 
     #[test]
     fn resolve_timeouts_explicit_values_win() {
         let t = resolve_timeouts(ChatKind::Chat, None, Some(30), Some(60));
-        assert_eq!((t.max_wait_secs, t.runtime_secs, t.deadline_secs), (Some(30), 60, Some(90)));
+        assert_eq!(
+            (t.max_wait_secs, t.runtime_secs, t.deadline_secs),
+            (Some(30), 60, Some(90))
+        );
 
         // An explicit overall timeout overrides the derived deadline and is forwarded.
         let t = resolve_timeouts(ChatKind::Chat, Some(45), Some(30), Some(60));
@@ -945,17 +1018,27 @@ mod tests {
             msg(8, "assistant", "", "pending"),
         ];
         let msgs = build_offload_chat_messages("sys", &records);
-        let got: Vec<(&str, &str)> =
-            msgs.iter().map(|m| (m.role.as_str(), m.content.as_str())).collect();
+        let got: Vec<(&str, &str)> = msgs
+            .iter()
+            .map(|m| (m.role.as_str(), m.content.as_str()))
+            .collect();
         assert_eq!(
             got,
-            vec![("system", "sys"), ("user", "q1"), ("assistant", "a1"), ("user", "q2")]
+            vec![
+                ("system", "sys"),
+                ("user", "q1"),
+                ("assistant", "a1"),
+                ("user", "q2")
+            ]
         );
     }
 
     #[test]
     fn build_offload_chat_messages_never_pops_the_system_prompt() {
-        let records = vec![msg(1, "assistant", "orphan failure", "failed"), msg(2, "user", "hi", "complete")];
+        let records = vec![
+            msg(1, "assistant", "orphan failure", "failed"),
+            msg(2, "user", "hi", "complete"),
+        ];
         let msgs = build_offload_chat_messages("sys", &records);
         assert_eq!(msgs.len(), 2);
         assert_eq!(msgs[0].role, "system");
@@ -970,7 +1053,10 @@ mod tests {
             log: Some("partial tokens".to_string()),
             typical_runtime_seconds: None,
         };
-        assert_eq!(progress_stream_text(&resp).as_deref(), Some("partial tokens"));
+        assert_eq!(
+            progress_stream_text(&resp).as_deref(),
+            Some("partial tokens")
+        );
     }
 
     #[test]

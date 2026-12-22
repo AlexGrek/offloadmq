@@ -15,8 +15,8 @@ use async_trait::async_trait;
 use crate::{
     error::AppError,
     offload::{
-        image_tasks::{OffloadImageClient, OffloadTaskId},
         OffloadClient, TaskId,
+        image_tasks::{OffloadImageClient, OffloadTaskId},
     },
 };
 
@@ -28,8 +28,15 @@ pub fn is_terminal(status: &str) -> bool {
 /// Statuses a background worker must still pick up. Covers the movie/debate-owned
 /// `running` plus every non-terminal upstream OffloadMQ status, so a job whose
 /// status was ever written straight from a poll response is never orphaned.
-pub const WORKER_PICKUP_STATUSES: [&str; 7] =
-    ["running", "submitted", "pending", "queued", "assigned", "starting", "cancelRequested"];
+pub const WORKER_PICKUP_STATUSES: [&str; 7] = [
+    "running",
+    "submitted",
+    "pending",
+    "queued",
+    "assigned",
+    "starting",
+    "cancelRequested",
+];
 
 pub const OFFLOAD_TASK_MISSING: &str =
     "OffloadMQ task not found (likely deleted or archived on the server)";
@@ -76,13 +83,21 @@ fn offload_missing_detail(rest: &str, fallback: &str) -> String {
         if let Some(err) = v.get("error") {
             let is_not_found = err.get("type").and_then(|t| t.as_str()) == Some("not_found");
             if is_not_found {
-                if let Some(m) = err.get("message").and_then(|m| m.as_str()).filter(|s| !s.is_empty()) {
+                if let Some(m) = err
+                    .get("message")
+                    .and_then(|m| m.as_str())
+                    .filter(|s| !s.is_empty())
+                {
                     return m.to_string();
                 }
                 return fallback.to_string();
             }
         }
-        if let Some(m) = v.get("message").and_then(|m| m.as_str()).filter(|s| !s.is_empty()) {
+        if let Some(m) = v
+            .get("message")
+            .and_then(|m| m.as_str())
+            .filter(|s| !s.is_empty())
+        {
             return m.to_string();
         }
     }
@@ -105,7 +120,11 @@ fn offload_message_indicates_missing(msg: &str) -> bool {
 pub fn extract_error_text(output: &Option<serde_json::Value>, fallback: &str) -> String {
     output
         .as_ref()
-        .and_then(|v| v.get("error").and_then(|e| e.as_str()).or_else(|| v.as_str()))
+        .and_then(|v| {
+            v.get("error")
+                .and_then(|e| e.as_str())
+                .or_else(|| v.as_str())
+        })
         .unwrap_or(fallback)
         .to_string()
 }
@@ -197,8 +216,16 @@ fn extract_llm_text_from_value(v: &serde_json::Value) -> Option<&str> {
                 .and_then(|c| c.as_str())
                 .filter(|s| !s.is_empty())
         })
-        .or_else(|| v.get("response").and_then(|r| r.as_str()).filter(|s| !s.is_empty()))
-        .or_else(|| v.get("content").and_then(|c| c.as_str()).filter(|s| !s.is_empty()))
+        .or_else(|| {
+            v.get("response")
+                .and_then(|r| r.as_str())
+                .filter(|s| !s.is_empty())
+        })
+        .or_else(|| {
+            v.get("content")
+                .and_then(|c| c.as_str())
+                .filter(|s| !s.is_empty())
+        })
 }
 
 /// Client-agnostic poll result.
@@ -240,7 +267,10 @@ pub trait OffloadPoller: Send + Sync {
 impl OffloadPoller for OffloadClient {
     async fn poll(&self, cap: &str, id: &str) -> Result<NormalizedPoll, AppError> {
         let resp = self
-            .poll_task(&TaskId { cap: cap.to_string(), id: id.to_string() })
+            .poll_task(&TaskId {
+                cap: cap.to_string(),
+                id: id.to_string(),
+            })
             .await?;
         Ok(NormalizedPoll {
             status: resp.status,
@@ -252,9 +282,15 @@ impl OffloadPoller for OffloadClient {
 
     async fn cancel(&self, cap: &str, id: &str) -> Result<NormalizedCancel, AppError> {
         let resp = self
-            .cancel_task(&TaskId { cap: cap.to_string(), id: id.to_string() })
+            .cancel_task(&TaskId {
+                cap: cap.to_string(),
+                id: id.to_string(),
+            })
             .await?;
-        Ok(NormalizedCancel { status: resp.status, message: resp.message })
+        Ok(NormalizedCancel {
+            status: resp.status,
+            message: resp.message,
+        })
     }
 
     async fn delete_bucket(&self, bucket_uid: &str) -> Result<(), AppError> {
@@ -266,7 +302,10 @@ impl OffloadPoller for OffloadClient {
 impl OffloadPoller for OffloadImageClient {
     async fn poll(&self, cap: &str, id: &str) -> Result<NormalizedPoll, AppError> {
         let resp = self
-            .poll_task(&OffloadTaskId { cap: cap.to_string(), id: id.to_string() })
+            .poll_task(&OffloadTaskId {
+                cap: cap.to_string(),
+                id: id.to_string(),
+            })
             .await?;
         Ok(NormalizedPoll {
             status: resp.status,
@@ -278,9 +317,15 @@ impl OffloadPoller for OffloadImageClient {
 
     async fn cancel(&self, cap: &str, id: &str) -> Result<NormalizedCancel, AppError> {
         let resp = self
-            .cancel_task(&OffloadTaskId { cap: cap.to_string(), id: id.to_string() })
+            .cancel_task(&OffloadTaskId {
+                cap: cap.to_string(),
+                id: id.to_string(),
+            })
             .await?;
-        Ok(NormalizedCancel { status: resp.status, message: resp.message })
+        Ok(NormalizedCancel {
+            status: resp.status,
+            message: resp.message,
+        })
     }
 
     async fn delete_bucket(&self, bucket_uid: &str) -> Result<(), AppError> {
@@ -299,7 +344,10 @@ mod tests {
     #[test]
     fn describe_failure_prefers_explicit_error_fields() {
         let out = Some(serde_json::json!({ "error": "Ollama error 500: oom" }));
-        assert_eq!(describe_failure(&out, Some("[server] x"), None), "Ollama error 500: oom");
+        assert_eq!(
+            describe_failure(&out, Some("[server] x"), None),
+            "Ollama error 500: oom"
+        );
         let out = Some(serde_json::json!("plain text failure"));
         assert_eq!(describe_failure(&out, None, None), "plain text failure");
         let out = Some(serde_json::json!({ "error": "", "stderr": "Traceback…" }));
@@ -340,8 +388,14 @@ mod tests {
     #[test]
     fn missing_message_ignores_other_error_kinds_and_unrelated_failures() {
         assert_eq!(offload_task_missing_message(&AppError::NotFound), None);
-        assert_eq!(offload_task_missing_message(&ext("POLL_HTTP_500:boom")), None);
-        assert_eq!(offload_task_missing_message(&ext("connection refused")), None);
+        assert_eq!(
+            offload_task_missing_message(&ext("POLL_HTTP_500:boom")),
+            None
+        );
+        assert_eq!(
+            offload_task_missing_message(&ext("connection refused")),
+            None
+        );
     }
 
     #[test]
@@ -358,11 +412,18 @@ mod tests {
 
     #[test]
     fn missing_message_prefers_the_servers_own_explanation() {
-        let typed = r#"POLL_HTTP_404:{"error":{"type":"not_found","message":"task 42 was archived"}}"#;
-        assert_eq!(offload_task_missing_message(&ext(typed)), Some("task 42 was archived".into()));
+        let typed =
+            r#"POLL_HTTP_404:{"error":{"type":"not_found","message":"task 42 was archived"}}"#;
+        assert_eq!(
+            offload_task_missing_message(&ext(typed)),
+            Some("task 42 was archived".into())
+        );
 
         let flat = r#"POLL_HTTP_404:{"message":"gone for good"}"#;
-        assert_eq!(offload_task_missing_message(&ext(flat)), Some("gone for good".into()));
+        assert_eq!(
+            offload_task_missing_message(&ext(flat)),
+            Some("gone for good".into())
+        );
 
         // A typed not_found with no message falls back rather than echoing raw JSON.
         let typed_empty = r#"POLL_HTTP_404:{"error":{"type":"not_found"}}"#;
@@ -380,7 +441,10 @@ mod tests {
         // 300 two-byte chars: a byte slice at 240 would land mid-character and panic.
         let body = "é".repeat(300);
         let got = offload_task_missing_message(&ext(&format!("POLL_HTTP_404:{body}"))).unwrap();
-        assert_eq!(got.chars().filter(|c| *c == 'é').count(), MAX_MISSING_DETAIL_CHARS);
+        assert_eq!(
+            got.chars().filter(|c| *c == 'é').count(),
+            MAX_MISSING_DETAIL_CHARS
+        );
     }
 
     #[test]
@@ -393,7 +457,10 @@ mod tests {
         ] {
             assert!(offload_task_missing_message(&ext(msg)).is_some(), "{msg}");
         }
-        assert_eq!(offload_task_missing_message(&ext("poll failed: status 500")), None);
+        assert_eq!(
+            offload_task_missing_message(&ext("poll failed: status 500")),
+            None
+        );
     }
 
     #[test]

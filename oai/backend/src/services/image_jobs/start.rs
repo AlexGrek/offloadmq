@@ -74,7 +74,15 @@ pub async fn upload_input_image(
     bytes: Vec<u8>,
     content_type: String,
 ) -> Result<image_generation::ImageFile, AppError> {
-    upload_image(state, user_id, filename, bytes, content_type, ImageUploadKind::Standard).await
+    upload_image(
+        state,
+        user_id,
+        filename,
+        bytes,
+        content_type,
+        ImageUploadKind::Standard,
+    )
+    .await
 }
 
 pub async fn upload_image(
@@ -97,7 +105,10 @@ pub async fn upload_image(
         ),
         ImageUploadKind::InpaintSource => (
             image_processing::process_inpainting_png(bytes, true).await?,
-            image_processing::jpeg_filename(&filename).trim_end_matches(".jpg").to_owned() + ".png",
+            image_processing::jpeg_filename(&filename)
+                .trim_end_matches(".jpg")
+                .to_owned()
+                + ".png",
             "upload",
             image_paths::main_png_path(user_id, slot, image_id),
         ),
@@ -248,7 +259,9 @@ async fn start_job_internal(
     if let Some(upscale) = &upscale {
         upscale.validate()?;
         if req.input_mask_id.is_some() {
-            return Err(AppError::BadRequest("inpainting requires original resolution".into()));
+            return Err(AppError::BadRequest(
+                "inpainting requires original resolution".into(),
+            ));
         }
         if !matches!(resolve_workflow(&req).as_str(), "txt2img" | "img2img") {
             return Err(AppError::BadRequest(
@@ -436,14 +449,20 @@ pub(super) fn validate_start_job(req: &StartJobParams, workflow: &str) -> Result
         )));
     }
     if req.capability == INPAINT_CAPABILITY && req.input_mask_id.is_none() {
-        return Err(AppError::BadRequest("inpainting requires input_mask_id".into()));
+        return Err(AppError::BadRequest(
+            "inpainting requires input_mask_id".into(),
+        ));
     }
     if req.input_mask_id.is_some() {
         if workflow != "img2img" {
-            return Err(AppError::BadRequest("input_mask_id requires img2img".into()));
+            return Err(AppError::BadRequest(
+                "input_mask_id requires img2img".into(),
+            ));
         }
         if req.external_resize || req.data_preparation.as_ref().is_some_and(|p| !p.is_empty()) {
-            return Err(AppError::BadRequest("inpainting requires original resolution".into()));
+            return Err(AppError::BadRequest(
+                "inpainting requires original resolution".into(),
+            ));
         }
     }
     Ok(())
@@ -458,17 +477,24 @@ async fn get_input_mask(
     let Some(mask_id) = req.input_mask_id.as_deref() else {
         return Ok(None);
     };
-    let mask_id = mask_id.parse().map_err(|_| AppError::BadRequest("invalid input_mask_id".into()))?;
+    let mask_id = mask_id
+        .parse()
+        .map_err(|_| AppError::BadRequest("invalid input_mask_id".into()))?;
     let mask = get_owned_input_file(state, mask_id, user_id).await?;
-    let input = input.ok_or_else(|| AppError::BadRequest("inpainting requires input_image_id".into()))?;
+    let input =
+        input.ok_or_else(|| AppError::BadRequest("inpainting requires input_image_id".into()))?;
     if mask.source != "inpaint_mask" || mask.content_type != "image/png" {
-        return Err(AppError::BadRequest("input_mask_id must reference a PNG mask upload".into()));
+        return Err(AppError::BadRequest(
+            "input_mask_id must reference a PNG mask upload".into(),
+        ));
     }
     if !input.content_type.starts_with("image/")
         || (req.width, req.height) != (input.stored_width, input.stored_height)
         || (mask.stored_width, mask.stored_height) != (input.stored_width, input.stored_height)
     {
-        return Err(AppError::BadRequest("source and mask must use the same original resolution".into()));
+        return Err(AppError::BadRequest(
+            "source and mask must use the same original resolution".into(),
+        ));
     }
     Ok(Some(mask))
 }
@@ -600,30 +626,36 @@ pub(super) async fn stage_input_image(
     let bucket = client.create_bucket(true).await?;
     let staged = async {
         let upload = client
-        .upload_bucket_file(
-            &bucket.bucket_uid,
-            bytes,
-            &input.filename,
-            &input.content_type,
-        )
-        .await?;
+            .upload_bucket_file(
+                &bucket.bucket_uid,
+                bytes,
+                &input.filename,
+                &input.content_type,
+            )
+            .await?;
         if let (Some(mask), Some(bytes)) = (mask, mask_bytes) {
-            client.upload_bucket_file(
-                &bucket.bucket_uid, bytes, &mask_bucket_filename(mask, input), &mask.content_type
-            ).await?;
+            client
+                .upload_bucket_file(
+                    &bucket.bucket_uid,
+                    bytes,
+                    &mask_bucket_filename(mask, input),
+                    &mask.content_type,
+                )
+                .await?;
         }
         record_event(
-        state,
-        job_id,
-        "offload.input.upload",
-        "ok",
-        Some(&format!(
-            "bucket={} file_uid={}",
-            bucket.bucket_uid, upload.file_uid
-        )),
-    )
+            state,
+            job_id,
+            "offload.input.upload",
+            "ok",
+            Some(&format!(
+                "bucket={} file_uid={}",
+                bucket.bucket_uid, upload.file_uid
+            )),
+        )
         .await
-    }.await;
+    }
+    .await;
     if let Err(error) = staged {
         let _ = client.delete_bucket(&bucket.bucket_uid).await;
         return Err(error);

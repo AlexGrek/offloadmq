@@ -222,9 +222,13 @@ async fn reface_photo(
     Path(id): Path<String>,
     Json(req): Json<RefaceRequest>,
 ) -> Result<(StatusCode, Json<RetryResponse>), AppError> {
-    let new_id =
-        persona_photos::reface(&state, user, parse_id(&id, "job_id")?, req.face_image_id.trim())
-            .await?;
+    let new_id = persona_photos::reface(
+        &state,
+        user,
+        parse_id(&id, "job_id")?,
+        req.face_image_id.trim(),
+    )
+    .await?;
     Ok((
         StatusCode::CREATED,
         Json(RetryResponse {

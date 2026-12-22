@@ -143,4 +143,3 @@ pub fn extract_image_resolution(payload: &serde_json::Value) -> Option<(u64, u64
     }
     None
 }
-

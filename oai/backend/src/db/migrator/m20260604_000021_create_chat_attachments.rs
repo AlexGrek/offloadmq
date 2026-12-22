@@ -22,15 +22,27 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(ChatAttachments::UserId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(ChatAttachments::UserId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     // Set when the attachment is linked to a sent user message;
                     // null while it is only pre-uploaded (not yet referenced).
-                    .col(ColumnDef::new(ChatAttachments::MessageId).big_integer().null())
+                    .col(
+                        ColumnDef::new(ChatAttachments::MessageId)
+                            .big_integer()
+                            .null(),
+                    )
                     .col(ColumnDef::new(ChatAttachments::ChatId).big_integer().null())
                     // "image" | "document"
                     .col(ColumnDef::new(ChatAttachments::Kind).text().not_null())
                     .col(ColumnDef::new(ChatAttachments::Filename).text().not_null())
-                    .col(ColumnDef::new(ChatAttachments::ContentType).text().not_null())
+                    .col(
+                        ColumnDef::new(ChatAttachments::ContentType)
+                            .text()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(ChatAttachments::SizeBytes)
                             .big_integer()
@@ -38,7 +50,11 @@ impl MigrationTrait for Migration {
                             .default(0),
                     )
                     // For kind="image": references image_files.id (uploads + generated).
-                    .col(ColumnDef::new(ChatAttachments::ImageFileId).big_integer().null())
+                    .col(
+                        ColumnDef::new(ChatAttachments::ImageFileId)
+                            .big_integer()
+                            .null(),
+                    )
                     // For kind="document": OAI storage path of the stored doc bytes.
                     .col(ColumnDef::new(ChatAttachments::StoragePath).text().null())
                     .col(ColumnDef::new(ChatAttachments::Sha256).text().null())

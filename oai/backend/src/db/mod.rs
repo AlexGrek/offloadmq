@@ -1,25 +1,25 @@
 pub mod app_settings;
-pub mod imggen_capabilities;
-pub mod llm_capabilities;
 pub mod chat_attachments;
 pub mod chats;
-pub mod prompts;
-pub mod prompt_placeholders;
 pub mod entities;
 pub mod generation_parameters;
-pub mod offload_jobs;
 pub mod image_analysis;
-pub mod nude_detect;
 pub mod image_generation;
 pub mod image_worker_logs;
 pub mod img_utils;
-pub mod migrator;
-pub mod tts;
-pub mod music_generation;
+pub mod imggen_capabilities;
+pub mod llm_capabilities;
 pub mod llm_compare;
 pub mod llm_debate;
+pub mod migrator;
 pub mod movie;
+pub mod music_generation;
+pub mod nude_detect;
 pub mod oauth;
+pub mod offload_jobs;
+pub mod prompt_placeholders;
+pub mod prompts;
+pub mod tts;
 pub mod users;
 
 use anyhow::Result;
@@ -42,8 +42,8 @@ pub mod bg_remover;
 
 pub mod image_stash;
 
-pub mod personas;
 pub mod persona_photos;
+pub mod personas;
 
 pub mod langgraph;
 pub mod worlds;

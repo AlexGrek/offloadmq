@@ -27,8 +27,16 @@ impl MigrationTrait for Migration {
                             .big_integer()
                             .not_null(),
                     )
-                    .col(ColumnDef::new(GenerationParameters::Filename).text().not_null())
-                    .col(ColumnDef::new(GenerationParameters::Source).text().not_null())
+                    .col(
+                        ColumnDef::new(GenerationParameters::Filename)
+                            .text()
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(GenerationParameters::Source)
+                            .text()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(GenerationParameters::Parameters)
                             .json_binary()
@@ -42,10 +50,7 @@ impl MigrationTrait for Migration {
                     )
                     .foreign_key(
                         ForeignKey::create()
-                            .from(
-                                GenerationParameters::Table,
-                                GenerationParameters::UserId,
-                            )
+                            .from(GenerationParameters::Table, GenerationParameters::UserId)
                             .to(Users::Table, Users::Id)
                             .on_delete(ForeignKeyAction::Cascade),
                     )

@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::{Path, State},
     http::StatusCode,
     response::IntoResponse,
-    Json,
 };
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +12,7 @@ use crate::{
     db::llm_compare,
     error::AppError,
     middleware::AuthenticatedUser,
-    routes::job_common::{parse_id, CancelJobResponse, StartJobResponse},
+    routes::job_common::{CancelJobResponse, StartJobResponse, parse_id},
     services::llm_compare as service,
     state::AppState,
 };
@@ -42,11 +42,22 @@ pub async fn start_job(
     AuthenticatedUser(user_id): AuthenticatedUser,
     Json(req): Json<StartJobRequest>,
 ) -> Result<impl IntoResponse, AppError> {
-    if let Some(system) = req.system_prompt.as_deref().filter(|s| !s.trim().is_empty()) {
-        crate::services::prompt_usage::note_use(&state, user_id, "llm-compare-system", system).await;
+    if let Some(system) = req
+        .system_prompt
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        crate::services::prompt_usage::note_use(&state, user_id, "llm-compare-system", system)
+            .await;
     }
     if !req.user_prompt.trim().is_empty() {
-        crate::services::prompt_usage::note_use(&state, user_id, "llm-compare-user", &req.user_prompt).await;
+        crate::services::prompt_usage::note_use(
+            &state,
+            user_id,
+            "llm-compare-user",
+            &req.user_prompt,
+        )
+        .await;
     }
 
     let job_id = service::start_job(
@@ -59,7 +70,10 @@ pub async fn start_job(
         },
     )
     .await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(job_id))))
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(job_id)),
+    ))
 }
 
 #[derive(Serialize)]
@@ -128,7 +142,10 @@ pub async fn retry_job(
 ) -> Result<impl IntoResponse, AppError> {
     let job_id = parse_id(&job_id_str, "job_id")?;
     let new_id = service::retry_job(&state, user_id, job_id).await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(new_id))))
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(new_id)),
+    ))
 }
 
 pub async fn delete_job(

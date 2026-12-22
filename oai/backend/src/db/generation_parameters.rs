@@ -4,8 +4,7 @@
 //! can re-discover how a download was made.
 
 use sea_orm::{
-    sea_query::OnConflict, ActiveValue, ColumnTrait, DatabaseConnection, EntityTrait,
-    QueryFilter,
+    ActiveValue, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, sea_query::OnConflict,
 };
 
 use crate::{
@@ -28,10 +27,7 @@ pub struct UpsertInput<'a> {
 /// keyed by filename — re-running a job that produces the same filename
 /// updates the parameters, but rows for files that have since been deleted
 /// remain in the table.
-pub async fn upsert(
-    db: &DatabaseConnection,
-    input: UpsertInput<'_>,
-) -> Result<(), AppError> {
+pub async fn upsert(db: &DatabaseConnection, input: UpsertInput<'_>) -> Result<(), AppError> {
     let now = chrono::Utc::now().fixed_offset();
     let model = generation_parameters::ActiveModel {
         id: ActiveValue::Set(input.id),

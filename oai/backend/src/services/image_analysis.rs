@@ -14,12 +14,11 @@ use crate::{
     },
     error::AppError,
     offload::{
-        task_status::{self, NormalizedPoll, OffloadPoller},
         LlmCapabilityInfo,
+        task_status::{self, NormalizedPoll, OffloadPoller},
     },
     services::{
-        external_resize, image_processing,
-        offload_factory,
+        external_resize, image_processing, offload_factory,
         offload_job::{self, CancelOutcome, JobReconciler},
         storage,
     },
@@ -68,7 +67,11 @@ impl JobReconciler for ImageAnalysisReconciler {
         job: &image_analysis::ImageAnalysisJob,
         poll: &NormalizedPoll,
     ) -> Result<(), AppError> {
-        if job.offload_cap.as_deref().is_some_and(external_resize::is_pre_step) {
+        if job
+            .offload_cap
+            .as_deref()
+            .is_some_and(external_resize::is_pre_step)
+        {
             return Ok(());
         }
         image_analysis::record_progress(
@@ -92,7 +95,11 @@ impl JobReconciler for ImageAnalysisReconciler {
     ) -> Result<(), AppError> {
         // A finished resize pre-step is not a finished job: it hands its output
         // bucket to the vision task, which is submitted now and polled from here on.
-        if job.offload_cap.as_deref().is_some_and(external_resize::is_pre_step) {
+        if job
+            .offload_cap
+            .as_deref()
+            .is_some_and(external_resize::is_pre_step)
+        {
             return promote_after_resize(state, job, poll).await;
         }
 
@@ -207,7 +214,13 @@ pub async fn start_job_with_id(
             id: job_id,
             user_id,
             prompt,
-            response_format: req.response_format.as_ref().map(serde_json::to_string).transpose().map_err(|e| AppError::Internal(e.to_string()))?.as_deref(),
+            response_format: req
+                .response_format
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()
+                .map_err(|e| AppError::Internal(e.to_string()))?
+                .as_deref(),
             capability: &capability,
             input_image_id: Some(input.id),
             data_preparation: data_prep_json.as_deref(),
@@ -242,15 +255,24 @@ pub async fn start_job_with_id(
     let (bytes, content_type) = if data_prep.is_some() {
         (bytes, input.content_type.clone())
     } else {
-        let processed = image_processing::process_image_async(bytes, Some(input.content_type.clone())).await?;
+        let processed =
+            image_processing::process_image_async(bytes, Some(input.content_type.clone())).await?;
         (processed.bytes, processed.content_type)
     };
     img_client
         .upload_bucket_file(&bucket.bucket_uid, bytes, &input.filename, &content_type)
         .await?;
 
-    submit_vision_task(state, job_id, &capability, prompt, &bucket.bucket_uid, data_prep.as_ref(), req.response_format.as_ref())
-        .await?;
+    submit_vision_task(
+        state,
+        job_id,
+        &capability,
+        prompt,
+        &bucket.bucket_uid,
+        data_prep.as_ref(),
+        req.response_format.as_ref(),
+    )
+    .await?;
 
     Ok(job_id)
 }
@@ -269,7 +291,13 @@ async fn submit_vision_task(
     let chat_client = offload_factory::chat_client(state).await?;
     let messages = vec![serde_json::json!({ "role": "user", "content": prompt })];
     let task_id = chat_client
-        .submit_vision_task_with_format(capability, messages, bucket_uid, data_prep, response_format)
+        .submit_vision_task_with_format(
+            capability,
+            messages,
+            bucket_uid,
+            data_prep,
+            response_format,
+        )
         .await?;
 
     offload_jobs::set_offload_task::<ImageAnalysisJobEntity>(
@@ -319,7 +347,10 @@ async fn promote_after_resize(
         &job.prompt,
         &resized.bucket_uid,
         data_prep.as_ref(),
-        job.response_format.as_deref().and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok()).as_ref(),
+        job.response_format
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+            .as_ref(),
     )
     .await
 }
@@ -347,7 +378,10 @@ pub async fn retry_job(state: &AppState, user_id: i64, job_id: i64) -> Result<i6
         StartJobParams {
             capability: job.capability.clone(),
             prompt: job.prompt.clone(),
-            response_format: job.response_format.as_deref().and_then(|s| serde_json::from_str(s).ok()),
+            response_format: job
+                .response_format
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok()),
             image_id,
             data_preparation,
             external_resize: job.external_resize,

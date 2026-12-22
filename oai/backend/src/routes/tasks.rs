@@ -1,16 +1,13 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, State},
     Json,
+    extract::{Path, State},
 };
 use serde::Serialize;
 
 use crate::{
-    error::AppError,
-    middleware::AuthenticatedUser,
-    offload::TaskId,
-    services::offload_factory,
+    error::AppError, middleware::AuthenticatedUser, offload::TaskId, services::offload_factory,
     state::AppState,
 };
 

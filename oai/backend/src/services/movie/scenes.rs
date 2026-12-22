@@ -6,7 +6,11 @@ use super::*;
 /// The frame to seed the scene's vision prompt (and, if long-shot, its
 /// `img2video` input): the user-supplied first frame for scene 0, or the
 /// previous scene's last frame in long-shot mode. `None` otherwise.
-pub(super) fn scene_frame_source(job: &movie::MovieJob, scenes: &[SceneRecord], idx: usize) -> Option<i64> {
+pub(super) fn scene_frame_source(
+    job: &movie::MovieJob,
+    scenes: &[SceneRecord],
+    idx: usize,
+) -> Option<i64> {
     if idx == 0 {
         return job.initial_image_id;
     }
@@ -16,7 +20,11 @@ pub(super) fn scene_frame_source(job: &movie::MovieJob, scenes: &[SceneRecord], 
     None
 }
 
-pub(super) fn build_scene_prompt_request(outline: &[String], scenes: &[SceneRecord], idx: usize) -> String {
+pub(super) fn build_scene_prompt_request(
+    outline: &[String],
+    scenes: &[SceneRecord],
+    idx: usize,
+) -> String {
     let full_outline = outline
         .iter()
         .enumerate()
@@ -24,21 +32,37 @@ pub(super) fn build_scene_prompt_request(outline: &[String], scenes: &[SceneReco
         .collect::<Vec<_>>()
         .join("\n");
     let this_line = outline.get(idx).cloned().unwrap_or_default();
-    let prev_prompt = scenes.get(idx.wrapping_sub(1)).and_then(|s| s.prompt.clone()).filter(|_| idx > 0);
+    let prev_prompt = scenes
+        .get(idx.wrapping_sub(1))
+        .and_then(|s| s.prompt.clone())
+        .filter(|_| idx > 0);
 
     let mut parts = vec![
-        format!("Full film outline ({} scenes):\n{}", outline.len(), full_outline),
-        format!("You are writing the video-generation prompt for scene {} of {}.", idx + 1, outline.len()),
+        format!(
+            "Full film outline ({} scenes):\n{}",
+            outline.len(),
+            full_outline
+        ),
+        format!(
+            "You are writing the video-generation prompt for scene {} of {}.",
+            idx + 1,
+            outline.len()
+        ),
         format!("This scene's outline entry: {}", this_line),
     ];
     if let Some(prev) = prev_prompt.filter(|p| !p.is_empty()) {
-        parts.push(format!("Previous scene's video prompt (for continuity): {prev}"));
+        parts.push(format!(
+            "Previous scene's video prompt (for continuity): {prev}"
+        ));
     }
     parts.push("Respond with the video generation prompt only, no other text.".into());
     parts.join("\n\n")
 }
 
-pub(super) async fn reconcile_scene_prompt(state: &AppState, job: &mut movie::MovieJob) -> Result<(), AppError> {
+pub(super) async fn reconcile_scene_prompt(
+    state: &AppState,
+    job: &mut movie::MovieJob,
+) -> Result<(), AppError> {
     let mut scenes = parse_scenes(job)?;
     let idx = job.current_scene as usize;
     if idx >= scenes.len() {
@@ -57,11 +81,18 @@ pub(super) async fn reconcile_scene_prompt(state: &AppState, job: &mut movie::Mo
                 .ok_or(AppError::NotFound)?;
             let op = storage::operator(state)?;
             let bytes = storage::read(op, &input.storage_path).await?;
-            let processed = image_processing::process_image_async(bytes, Some(input.content_type.clone())).await?;
+            let processed =
+                image_processing::process_image_async(bytes, Some(input.content_type.clone()))
+                    .await?;
             let img_client = offload_factory::image_client(state).await?;
             let bucket = img_client.create_bucket(true).await?;
             img_client
-                .upload_bucket_file(&bucket.bucket_uid, processed.bytes, &input.filename, &processed.content_type)
+                .upload_bucket_file(
+                    &bucket.bucket_uid,
+                    processed.bytes,
+                    &input.filename,
+                    &processed.content_type,
+                )
                 .await?;
             let chat_client = offload_factory::chat_client(state).await?;
             let messages = vec![
@@ -74,10 +105,18 @@ pub(super) async fn reconcile_scene_prompt(state: &AppState, job: &mut movie::Mo
         } else {
             let chat_client = offload_factory::chat_client(state).await?;
             let messages = vec![
-                ChatMessage { role: "system".into(), content: job.scene_system.clone() },
-                ChatMessage { role: "user".into(), content: user_text },
+                ChatMessage {
+                    role: "system".into(),
+                    content: job.scene_system.clone(),
+                },
+                ChatMessage {
+                    role: "user".into(),
+                    content: user_text,
+                },
             ];
-            chat_client.submit_chat(&job.scene_model, messages, None, None, None, None).await?
+            chat_client
+                .submit_chat(&job.scene_model, messages, None, None, None, None)
+                .await?
         };
 
         state.watch.track(&task_id.cap, &task_id.id).await;
@@ -135,7 +174,10 @@ pub(super) async fn reconcile_scene_prompt(state: &AppState, job: &mut movie::Mo
                 scenes[idx].status = "failed".into();
                 scenes[idx].error = Some("scene director returned an empty prompt".into());
                 job.status = "failed".into();
-                job.error = Some(format!("scene {}: empty prompt from scene director", idx + 1));
+                job.error = Some(format!(
+                    "scene {}: empty prompt from scene director",
+                    idx + 1
+                ));
                 job.offload_cap = None;
                 job.offload_task_id = None;
             } else {
@@ -149,7 +191,8 @@ pub(super) async fn reconcile_scene_prompt(state: &AppState, job: &mut movie::Mo
             }
         }
         "failed" => {
-            let reason = task_status::extract_error_text(&poll.output, "scene director task failed");
+            let reason =
+                task_status::extract_error_text(&poll.output, "scene director task failed");
             scenes[idx].status = "failed".into();
             scenes[idx].error = Some(reason.clone());
             job.status = "failed".into();
@@ -175,7 +218,10 @@ pub(super) async fn reconcile_scene_prompt(state: &AppState, job: &mut movie::Mo
     movie::update_job_state(&state.db, job).await
 }
 
-pub(super) async fn reconcile_video(state: &AppState, job: &mut movie::MovieJob) -> Result<(), AppError> {
+pub(super) async fn reconcile_video(
+    state: &AppState,
+    job: &mut movie::MovieJob,
+) -> Result<(), AppError> {
     let mut scenes = parse_scenes(job)?;
     let idx = job.current_scene as usize;
     if idx >= scenes.len() {
@@ -192,7 +238,11 @@ pub(super) async fn reconcile_video(state: &AppState, job: &mut movie::MovieJob)
             return movie::update_job_state(&state.db, job).await;
         }
         let frame_id = scene_frame_source(job, &scenes, idx);
-        let workflow = if frame_id.is_some() { "img2video" } else { "txt2video" };
+        let workflow = if frame_id.is_some() {
+            "img2video"
+        } else {
+            "txt2video"
+        };
         let capability = if workflow == "img2video" {
             job.img2video_capability.clone().ok_or_else(|| {
                 AppError::Internal("scene requires img2video_capability but none is set".into())
@@ -224,7 +274,7 @@ pub(super) async fn reconcile_video(state: &AppState, job: &mut movie::MovieJob)
                 high_priority: false,
                 priority: Default::default(),
                 prompt_template: None,
-        workflow_params: Default::default(),
+                workflow_params: Default::default(),
             },
         )
         .await?;
@@ -249,7 +299,11 @@ pub(super) async fn reconcile_video(state: &AppState, job: &mut movie::MovieJob)
 
     match polled.status.as_str() {
         "completed" => {
-            let Some(video_file) = polled.output_files.iter().find(|f| f.content_type.starts_with("video/")) else {
+            let Some(video_file) = polled
+                .output_files
+                .iter()
+                .find(|f| f.content_type.starts_with("video/"))
+            else {
                 // Output not persisted yet (race with the imggen worker's own
                 // download step) — retry on the next reconcile pass.
                 job.scenes_json = serde_json::to_string(&scenes).map_err(json_err)?;
@@ -285,7 +339,10 @@ pub(super) async fn reconcile_video(state: &AppState, job: &mut movie::MovieJob)
             }
         }
         "failed" | "canceled" => {
-            let reason = polled.error.clone().unwrap_or_else(|| "video generation failed".into());
+            let reason = polled
+                .error
+                .clone()
+                .unwrap_or_else(|| "video generation failed".into());
             scenes[idx].status = "failed".into();
             scenes[idx].error = Some(reason.clone());
             job.status = "failed".into();

@@ -304,12 +304,16 @@ pub(super) async fn generation_upscaler(
 ) -> Result<Option<crate::services::image_pipeline_params::UpscaleParams>, AppError> {
     let Some(scale) = scale else {
         if model.is_some() {
-            return Err(AppError::BadRequest("upscale_model requires upscale_factor".into()));
+            return Err(AppError::BadRequest(
+                "upscale_model requires upscale_factor".into(),
+            ));
         }
         return Ok(None);
     };
     if !scale.is_finite() || !(MIN_SCALE_MULTIPLIER..=MAX_SCALE_MULTIPLIER).contains(&scale) {
-        return Err(AppError::BadRequest("upscale_factor must be between 1 and 3".into()));
+        return Err(AppError::BadRequest(
+            "upscale_factor must be between 1 and 3".into(),
+        ));
     }
     let tools = online_tools(ctx).await?;
     let selected = pick_tool(&tools, "upscale", model)?;

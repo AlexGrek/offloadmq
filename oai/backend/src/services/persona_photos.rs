@@ -335,7 +335,11 @@ async fn resolve_params(
 
     // Local checks before any OffloadMQ lookup, so they fail the same way offline.
     let scale = req.scale.unwrap_or(DEFAULT_SCALE);
-    if !scale.is_finite() || !(crate::services::image_pipeline_params::MIN_UPSCALE_SCALE..=crate::services::image_pipeline_params::MAX_UPSCALE_SCALE).contains(&scale) {
+    if !scale.is_finite()
+        || !(crate::services::image_pipeline_params::MIN_UPSCALE_SCALE
+            ..=crate::services::image_pipeline_params::MAX_UPSCALE_SCALE)
+            .contains(&scale)
+    {
         return Err(AppError::BadRequest("scale must be between 1 and 3".into()));
     }
     let faces = personas::resolve_faces(state, persona).await?;
@@ -712,7 +716,7 @@ async fn submit(
                     high_priority: false,
                     priority: Default::default(),
                     prompt_template: Some(job.prompt_template.clone()),
-        workflow_params: Default::default(),
+                    workflow_params: Default::default(),
                 },
                 true,
             )

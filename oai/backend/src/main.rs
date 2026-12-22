@@ -26,8 +26,7 @@ async fn main() -> Result<()> {
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
 
@@ -48,7 +47,14 @@ async fn main() -> Result<()> {
 
     let http = reqwest::Client::new();
     let watch = offload::watch::TaskWatch::spawn(db.clone());
-    let state = Arc::new(AppState { db, auth, snowflake, storage, http, watch });
+    let state = Arc::new(AppState {
+        db,
+        auth,
+        snowflake,
+        storage,
+        http,
+        watch,
+    });
     jobs::image_pipeline_worker::spawn(state.clone());
     jobs::image_analysis_worker::spawn(state.clone());
     jobs::image_cycles_worker::spawn(state.clone());
@@ -94,7 +100,9 @@ fn require_jwt_secret() -> Result<String> {
         .filter(|s| !s.trim().is_empty())
         .context("JWT_SECRET must be set (see backend/.env.example)")?;
     if secret == LEGACY_DEFAULT_JWT_SECRET {
-        anyhow::bail!("JWT_SECRET is set to the publicly known legacy default; choose a real secret");
+        anyhow::bail!(
+            "JWT_SECRET is set to the publicly known legacy default; choose a real secret"
+        );
     }
     Ok(secret)
 }
@@ -175,8 +183,16 @@ async fn seed_settings_from_env(db: &sea_orm::DatabaseConnection) -> Result<()> 
         return Ok(());
     }
 
-    let new_client = if needs_client { env_client } else { settings.client_api_token };
-    let new_mgmt = if needs_mgmt { env_mgmt } else { settings.management_api_token };
+    let new_client = if needs_client {
+        env_client
+    } else {
+        settings.client_api_token
+    };
+    let new_mgmt = if needs_mgmt {
+        env_mgmt
+    } else {
+        settings.management_api_token
+    };
 
     db::app_settings::update(db, settings.offloadmq_url, new_client, new_mgmt).await?;
     tracing::info!("app settings seeded from env vars");

@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::{Path, State},
     http::StatusCode,
     response::IntoResponse,
-    Json,
 };
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +14,7 @@ use crate::{
     error::AppError,
     middleware::AuthenticatedUser,
     offload::LlmCapabilityInfo,
-    routes::job_common::{parse_id, CancelJobResponse, StartJobResponse},
+    routes::job_common::{CancelJobResponse, StartJobResponse, parse_id},
     services::image_analysis as analysis,
     state::AppState,
 };
@@ -64,7 +64,13 @@ pub async fn start_job(
     // Record the user prompt as a recent (best-effort) for cross-job reuse, so the
     // frontend doesn't need a second request to maintain the recents list.
     if !req.prompt.trim().is_empty() {
-        crate::services::prompt_usage::note_use(&state, user_id, "describe-image-user", &req.prompt).await;
+        crate::services::prompt_usage::note_use(
+            &state,
+            user_id,
+            "describe-image-user",
+            &req.prompt,
+        )
+        .await;
     }
 
     let job_id = analysis::start_job(
@@ -80,7 +86,10 @@ pub async fn start_job(
         },
     )
     .await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(job_id))))
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(job_id)),
+    ))
 }
 
 #[derive(Serialize)]
@@ -166,7 +175,10 @@ pub async fn retry_job(
 ) -> Result<impl IntoResponse, AppError> {
     let job_id = parse_id(&job_id_str, "job_id")?;
     let new_id = analysis::retry_job(&state, user_id, job_id).await?;
-    Ok((StatusCode::CREATED, Json(StartJobResponse::submitted(new_id))))
+    Ok((
+        StatusCode::CREATED,
+        Json(StartJobResponse::submitted(new_id)),
+    ))
 }
 
 pub async fn delete_job(

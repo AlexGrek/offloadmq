@@ -81,7 +81,9 @@ impl ResizeOptions {
             ));
         }
         if scale.is_none() && mode != "fit" && (width.is_none() || height.is_none()) {
-            return Err(bad(format!("mode `{mode}` needs both a width and a height")));
+            return Err(bad(format!(
+                "mode `{mode}` needs both a width and a height"
+            )));
         }
 
         let format = opt_string(opts, "format")?.map(|f| f.to_ascii_lowercase());
@@ -107,7 +109,16 @@ impl ResizeOptions {
             Some(_) => return Err(bad("allow_upscale must be true or false".into())),
         };
 
-        Ok(Self { method, mode, width, height, scale, format, quality, allow_upscale })
+        Ok(Self {
+            method,
+            mode,
+            width,
+            height,
+            scale,
+            format,
+            quality,
+            allow_upscale,
+        })
     }
 
     /// Round-trip back into the job's stored option map (and the retry path).
@@ -212,7 +223,10 @@ mod tests {
     }
 
     fn methods() -> Vec<String> {
-        ["nearest", "lanczos"].iter().map(|s| s.to_string()).collect()
+        ["nearest", "lanczos"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect()
     }
 
     #[test]
@@ -227,7 +241,9 @@ mod tests {
     #[test]
     fn rejects_empty_target() {
         assert!(ResizeOptions::parse(None, &[]).is_err());
-        assert!(ResizeOptions::parse(Some(&map(serde_json::json!({ "mode": "fit" }))), &[]).is_err());
+        assert!(
+            ResizeOptions::parse(Some(&map(serde_json::json!({ "mode": "fit" }))), &[]).is_err()
+        );
     }
 
     #[test]

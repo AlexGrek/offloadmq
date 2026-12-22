@@ -44,7 +44,9 @@ fn check_fraction(name: &str, v: f64) -> Result<(), AppError> {
     if v.is_finite() && (0.0..=1.0).contains(&v) {
         Ok(())
     } else {
-        Err(AppError::BadRequest(format!("mask region {name} must be between 0 and 1")))
+        Err(AppError::BadRequest(format!(
+            "mask region {name} must be between 0 and 1"
+        )))
     }
 }
 
@@ -57,18 +59,30 @@ pub fn render_mask(
     invert: bool,
 ) -> Result<Vec<u8>, AppError> {
     if regions.is_empty() {
-        return Err(AppError::BadRequest("mask_regions must not be empty".into()));
+        return Err(AppError::BadRequest(
+            "mask_regions must not be empty".into(),
+        ));
     }
     if regions.len() > MAX_REGIONS {
-        return Err(AppError::BadRequest(format!("at most {MAX_REGIONS} mask regions")));
+        return Err(AppError::BadRequest(format!(
+            "at most {MAX_REGIONS} mask regions"
+        )));
     }
     for r in regions {
-        for (name, v) in [("x", r.x), ("y", r.y), ("width", r.width), ("height", r.height),
-                          ("feather", r.feather), ("strength", r.strength)] {
+        for (name, v) in [
+            ("x", r.x),
+            ("y", r.y),
+            ("width", r.width),
+            ("height", r.height),
+            ("feather", r.feather),
+            ("strength", r.strength),
+        ] {
             check_fraction(name, v)?;
         }
         if r.width == 0.0 || r.height == 0.0 {
-            return Err(AppError::BadRequest("mask region width and height must be above 0".into()));
+            return Err(AppError::BadRequest(
+                "mask region width and height must be above 0".into(),
+            ));
         }
     }
     let (w, h) = (width as usize, height as usize);
@@ -76,7 +90,10 @@ pub fn render_mask(
     for r in regions {
         let (fw, fh) = (f64::from(width), f64::from(height));
         let (x0, y0) = (r.x * fw, r.y * fh);
-        let (x1, y1) = ((r.x + r.width).min(1.0) * fw, (r.y + r.height).min(1.0) * fh);
+        let (x1, y1) = (
+            (r.x + r.width).min(1.0) * fw,
+            (r.y + r.height).min(1.0) * fh,
+        );
         let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
         let (rx, ry) = ((x1 - x0) / 2.0, (y1 - y0) / 2.0);
         let ramp_px = r.feather * rx.min(ry);
@@ -98,10 +115,18 @@ pub fn render_mask(
                 if depth <= 0.0 {
                     continue;
                 }
-                let cover = if ramp_px > 0.0 { (depth / ramp_px).min(1.0) } else { 1.0 };
+                let cover = if ramp_px > 0.0 {
+                    (depth / ramp_px).min(1.0)
+                } else {
+                    1.0
+                };
                 let value = (cover * f64::from(strength)).round() as u8;
                 let cell = &mut px[y * w + x];
-                *cell = if r.erase { cell.saturating_sub(value) } else { (*cell).max(value) };
+                *cell = if r.erase {
+                    cell.saturating_sub(value)
+                } else {
+                    (*cell).max(value)
+                };
             }
         }
     }
@@ -128,7 +153,16 @@ mod tests {
     use super::*;
 
     fn rect(x: f64, y: f64, w: f64, h: f64) -> MaskRegion {
-        MaskRegion { shape: Shape::Rect, x, y, width: w, height: h, feather: 0.0, strength: 1.0, erase: false }
+        MaskRegion {
+            shape: Shape::Rect,
+            x,
+            y,
+            width: w,
+            height: h,
+            feather: 0.0,
+            strength: 1.0,
+            erase: false,
+        }
     }
 
     #[test]
@@ -148,7 +182,10 @@ mod tests {
 
     #[test]
     fn ellipse_leaves_corners_alone() {
-        let e = MaskRegion { shape: Shape::Ellipse, ..rect(0.0, 0.0, 1.0, 1.0) };
+        let e = MaskRegion {
+            shape: Shape::Ellipse,
+            ..rect(0.0, 0.0, 1.0, 1.0)
+        };
         let m = render_mask(20, 20, &[e], false).unwrap();
         assert_eq!(m[0], 0);
         assert_eq!(m[10 * 20 + 10], 255);
@@ -156,7 +193,11 @@ mod tests {
 
     #[test]
     fn feather_and_strength_give_grey() {
-        let r = MaskRegion { feather: 1.0, strength: 0.5, ..rect(0.0, 0.0, 1.0, 1.0) };
+        let r = MaskRegion {
+            feather: 1.0,
+            strength: 0.5,
+            ..rect(0.0, 0.0, 1.0, 1.0)
+        };
         let m = render_mask(11, 11, &[r], false).unwrap();
         assert!(m[0] > 0 && m[0] < 40, "edge nearly keeps: {}", m[0]);
         assert_eq!(m[5 * 11 + 5], 128, "centre = strength");
@@ -165,7 +206,10 @@ mod tests {
     #[test]
     fn overlaps_do_not_accumulate_and_erase_subtracts() {
         let r = rect(0.0, 0.0, 1.0, 1.0);
-        let hole = MaskRegion { erase: true, ..rect(0.0, 0.0, 0.5, 1.0) };
+        let hole = MaskRegion {
+            erase: true,
+            ..rect(0.0, 0.0, 0.5, 1.0)
+        };
         let m = render_mask(10, 10, &[r.clone(), r, hole], false).unwrap();
         assert_eq!((m[0], m[9]), (0, 255));
     }

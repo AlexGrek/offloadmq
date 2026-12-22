@@ -29,7 +29,11 @@ impl MigrationTrait for Migration {
                             .default("https://offloadmq.alexgr.space/"),
                     )
                     .col(ColumnDef::new(AppSettings::ClientApiToken).text().null())
-                    .col(ColumnDef::new(AppSettings::ManagementApiToken).text().null())
+                    .col(
+                        ColumnDef::new(AppSettings::ManagementApiToken)
+                            .text()
+                            .null(),
+                    )
                     .to_owned(),
             )
             .await?;

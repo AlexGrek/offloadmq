@@ -217,11 +217,10 @@ impl K8sClusterAccess {
             self.namespace,
             urlencoding::encode(label_selector)
         );
-        let resp = self
-            .auth(client.get(&url))
-            .send()
-            .await
-            .map_err(|e| AppError::Internal(anyhow::anyhow!("kubernetes list pods failed: {e}")))?;
+        let resp =
+            self.auth(client.get(&url)).send().await.map_err(|e| {
+                AppError::Internal(anyhow::anyhow!("kubernetes list pods failed: {e}"))
+            })?;
 
         let status = resp.status();
         let body = resp
@@ -324,9 +323,8 @@ pub async fn get_pod_status(
         )));
     }
 
-    let parsed: K8sPodBody = serde_json::from_str(&body).map_err(|e| {
-        AppError::Internal(anyhow::anyhow!("kubernetes pod JSON parse error: {e}"))
-    })?;
+    let parsed: K8sPodBody = serde_json::from_str(&body)
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("kubernetes pod JSON parse error: {e}")))?;
 
     let ready = parsed
         .status
@@ -459,11 +457,7 @@ pub async fn get_pod_logs(
 
     let client = cluster.http_client()?;
     let resp = cluster
-        .auth(client.get(cluster.logs_url(
-            &pod.pod_name,
-            &container,
-            &log_query,
-        )))
+        .auth(client.get(cluster.logs_url(&pod.pod_name, &container, &log_query)))
         .send()
         .await
         .map_err(|e| AppError::Internal(anyhow::anyhow!("kubernetes log request failed: {e}")))?;
@@ -489,11 +483,7 @@ pub async fn get_pod_logs(
         tail_lines,
         previous: query.previous,
         content,
-        previous_exit: if query.previous {
-            previous_exit
-        } else {
-            None
-        },
+        previous_exit: if query.previous { previous_exit } else { None },
     })
 }
 
@@ -572,6 +562,9 @@ mod tests {
             })),
         });
         assert!(mapped.has_previous_instance);
-        assert_eq!(mapped.last_state.as_ref().and_then(|s| s.exit_code), Some(1));
+        assert_eq!(
+            mapped.last_state.as_ref().and_then(|s| s.exit_code),
+            Some(1)
+        );
     }
 }

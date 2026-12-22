@@ -22,9 +22,17 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(PromptPlaceholders::UserId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(PromptPlaceholders::UserId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(ColumnDef::new(PromptPlaceholders::Name).text().not_null())
-                    .col(ColumnDef::new(PromptPlaceholders::VariantsJson).text().not_null())
+                    .col(
+                        ColumnDef::new(PromptPlaceholders::VariantsJson)
+                            .text()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(PromptPlaceholders::CreatedAt)
                             .timestamp_with_time_zone()

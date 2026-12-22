@@ -77,7 +77,9 @@ pub enum ServerEvent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientCommand {
-    ListCapabilities { req_id: String },
+    ListCapabilities {
+        req_id: String,
+    },
     Chat {
         req_id: String,
         capability: String,
@@ -114,7 +116,9 @@ pub enum MovieClientCommand {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PromptGenClientCommand {
-    ListCapabilities { req_id: String },
+    ListCapabilities {
+        req_id: String,
+    },
     /// Describes what happens next in the video given a single frame (vision LLM).
     /// System + user text are fixed server-side (see `services::promptgen`).
     GenerateVideoPrompt {

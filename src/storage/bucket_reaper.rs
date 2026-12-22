@@ -54,7 +54,10 @@ pub async fn sweep_spent_buckets(state: &Arc<AppState>) -> SweepStats {
 
         let mut ok = true;
         if let Err(e) = state.storage.file_store.delete_bucket(&bucket.uid).await {
-            warn!("Spent-bucket sweep: failed to delete files of {}: {}", bucket.uid, e);
+            warn!(
+                "Spent-bucket sweep: failed to delete files of {}: {}",
+                bucket.uid, e
+            );
             ok = false;
         }
         if let Err(e) = state
@@ -63,7 +66,10 @@ pub async fn sweep_spent_buckets(state: &Arc<AppState>) -> SweepStats {
             .delete_bucket(&bucket.uid, &bucket.api_key)
             .await
         {
-            warn!("Spent-bucket sweep: failed to delete metadata of {}: {}", bucket.uid, e);
+            warn!(
+                "Spent-bucket sweep: failed to delete metadata of {}: {}",
+                bucket.uid, e
+            );
             ok = false;
         }
         if ok {

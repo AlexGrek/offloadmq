@@ -145,7 +145,11 @@ pub async fn update_job_state(db: &DatabaseConnection, job: &MovieJob) -> Result
     Ok(())
 }
 
-pub async fn delete_job(db: &DatabaseConnection, job_id: i64, user_id: i64) -> Result<(), AppError> {
+pub async fn delete_job(
+    db: &DatabaseConnection,
+    job_id: i64,
+    user_id: i64,
+) -> Result<(), AppError> {
     let result = MovieJobEntity::delete_many()
         .filter(movie_jobs::Column::Id.eq(job_id))
         .filter(movie_jobs::Column::UserId.eq(user_id))

@@ -22,7 +22,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(ColumnDef::new(BgRemoverJobs::UserId).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(BgRemoverJobs::UserId)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(BgRemoverJobs::CreatedAt)
                             .timestamp_with_time_zone()
@@ -42,13 +46,25 @@ impl MigrationTrait for Migration {
                             .default("created"),
                     )
                     .col(ColumnDef::new(BgRemoverJobs::Capability).text().not_null())
-                    .col(ColumnDef::new(BgRemoverJobs::InputImageId).big_integer().null())
+                    .col(
+                        ColumnDef::new(BgRemoverJobs::InputImageId)
+                            .big_integer()
+                            .null(),
+                    )
                     .col(ColumnDef::new(BgRemoverJobs::OptionsJson).text().null())
                     .col(ColumnDef::new(BgRemoverJobs::OffloadCap).text().null())
                     .col(ColumnDef::new(BgRemoverJobs::OffloadTaskId).text().null())
                     .col(ColumnDef::new(BgRemoverJobs::OutputBucketUid).text().null())
-                    .col(ColumnDef::new(BgRemoverJobs::OutputImageId).big_integer().null())
-                    .col(ColumnDef::new(BgRemoverJobs::ForegroundRatio).double().null())
+                    .col(
+                        ColumnDef::new(BgRemoverJobs::OutputImageId)
+                            .big_integer()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(BgRemoverJobs::ForegroundRatio)
+                            .double()
+                            .null(),
+                    )
                     .col(ColumnDef::new(BgRemoverJobs::Stage).text().null())
                     .col(ColumnDef::new(BgRemoverJobs::Error).text().null())
                     .col(
@@ -56,7 +72,11 @@ impl MigrationTrait for Migration {
                             .timestamp_with_time_zone()
                             .null(),
                     )
-                    .col(ColumnDef::new(BgRemoverJobs::TypicalRuntimeSeconds).double().null())
+                    .col(
+                        ColumnDef::new(BgRemoverJobs::TypicalRuntimeSeconds)
+                            .double()
+                            .null(),
+                    )
                     .foreign_key(
                         ForeignKey::create()
                             .from(BgRemoverJobs::Table, BgRemoverJobs::UserId)

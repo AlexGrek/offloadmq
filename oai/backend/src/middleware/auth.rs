@@ -1,8 +1,8 @@
-use bcrypt::{hash, verify, DEFAULT_COST};
+use bcrypt::{DEFAULT_COST, hash, verify};
 use hmac::{Hmac, Mac};
-use sha2::{Digest, Sha256};
-use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
+use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{error::AppError, services::subprocess::blocking};
@@ -75,7 +75,8 @@ impl Auth {
 
     /// HMAC-SHA256 of `message` under the signed-link key, hex-encoded.
     pub fn sign_link(&self, message: &str) -> String {
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.link_key).expect("HMAC accepts any key size");
+        let mut mac =
+            Hmac::<Sha256>::new_from_slice(&self.link_key).expect("HMAC accepts any key size");
         mac.update(message.as_bytes());
         hex::encode(mac.finalize().into_bytes())
     }
@@ -85,7 +86,8 @@ impl Auth {
         let Ok(sig) = hex::decode(signature_hex) else {
             return false;
         };
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.link_key).expect("HMAC accepts any key size");
+        let mut mac =
+            Hmac::<Sha256>::new_from_slice(&self.link_key).expect("HMAC accepts any key size");
         mac.update(message.as_bytes());
         mac.verify_slice(&sig).is_ok()
     }

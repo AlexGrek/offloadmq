@@ -102,9 +102,7 @@ pub async fn set_last_model(
     user_id: i64,
     last_model: &str,
 ) -> Result<Chat, AppError> {
-    let chat = get_chat(db, id, user_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
+    let chat = get_chat(db, id, user_id).await?.ok_or(AppError::NotFound)?;
     let now = chrono::Utc::now().fixed_offset();
     let mut am: chats::ActiveModel = chat.into();
     am.last_model = ActiveValue::Set(Some(last_model.to_string()));
@@ -118,9 +116,7 @@ pub async fn set_system_prompt(
     user_id: i64,
     system_prompt: &str,
 ) -> Result<Chat, AppError> {
-    let chat = get_chat(db, id, user_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
+    let chat = get_chat(db, id, user_id).await?.ok_or(AppError::NotFound)?;
     let now = chrono::Utc::now().fixed_offset();
     let mut am: chats::ActiveModel = chat.into();
     am.system_prompt = ActiveValue::Set(system_prompt.to_string());
@@ -275,7 +271,9 @@ pub async fn recent_model_usage(
         .await
         .map_err(AppError::Database)?;
     for model in models.into_iter().flatten() {
-        *usage.entry(crate::offload::base_capability(&model).to_string()).or_insert(0) += 1;
+        *usage
+            .entry(crate::offload::base_capability(&model).to_string())
+            .or_insert(0) += 1;
     }
     Ok(usage)
 }
@@ -316,8 +314,14 @@ pub async fn finalize_message(
     status: &str,
 ) -> Result<u64, AppError> {
     let res = ChatMessageEntity::update_many()
-        .col_expr(chat_messages::Column::Content, Expr::value(content.to_string()))
-        .col_expr(chat_messages::Column::Status, Expr::value(status.to_string()))
+        .col_expr(
+            chat_messages::Column::Content,
+            Expr::value(content.to_string()),
+        )
+        .col_expr(
+            chat_messages::Column::Status,
+            Expr::value(status.to_string()),
+        )
         .filter(chat_messages::Column::Id.eq(id))
         .filter(chat_messages::Column::Status.eq("pending"))
         .exec(db)
@@ -338,7 +342,8 @@ pub async fn list_pending_assistant_messages(
     if let Some(id) = after_id {
         query = query.filter(chat_messages::Column::Id.gt(id));
     }
-    query.order_by_asc(chat_messages::Column::Id)
+    query
+        .order_by_asc(chat_messages::Column::Id)
         .limit(limit)
         .find_also_related(ChatEntity)
         .all(db)

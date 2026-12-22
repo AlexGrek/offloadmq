@@ -22,10 +22,10 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::{
     db::{image_generation, movie, users},
     error::AppError,
-    offload::{base_capability, task_status, ChatMessage, LlmCapabilityInfo, TaskId},
+    offload::{ChatMessage, LlmCapabilityInfo, TaskId, base_capability, task_status},
     services::{
-        image_jobs, image_paths, image_processing, llm_text_capabilities, offload_factory,
-        offload_job::CancelOutcome, storage, movie_ffmpeg,
+        image_jobs, image_paths, image_processing, llm_text_capabilities, movie_ffmpeg,
+        offload_factory, offload_job::CancelOutcome, storage,
     },
     state::AppState,
     ws::events::ServerEvent,
@@ -248,7 +248,11 @@ pub async fn list_capabilities(
     Ok(MovieCapabilities { llm, video })
 }
 
-pub async fn start_job(state: &AppState, user_id: i64, req: StartJobParams) -> Result<i64, AppError> {
+pub async fn start_job(
+    state: &AppState,
+    user_id: i64,
+    req: StartJobParams,
+) -> Result<i64, AppError> {
     let idea = req.idea.trim();
     if idea.is_empty() {
         return Err(AppError::BadRequest("idea is required".into()));
@@ -269,14 +273,19 @@ pub async fn start_job(state: &AppState, user_id: i64, req: StartJobParams) -> R
     }
     let txt2video_capability = normalize_video_capability(&req.txt2video_capability);
     if txt2video_capability == "imggen." {
-        return Err(AppError::BadRequest("txt2video_capability is required".into()));
+        return Err(AppError::BadRequest(
+            "txt2video_capability is required".into(),
+        ));
     }
 
     let initial_image_id = req
         .initial_image_id
         .as_deref()
         .filter(|s| !s.trim().is_empty())
-        .map(|s| s.parse::<i64>().map_err(|_| AppError::BadRequest("invalid initial_image_id".into())))
+        .map(|s| {
+            s.parse::<i64>()
+                .map_err(|_| AppError::BadRequest("invalid initial_image_id".into()))
+        })
         .transpose()?;
     if let Some(id) = initial_image_id {
         image_generation::get_image_file(&state.db, id, user_id)
@@ -296,9 +305,17 @@ pub async fn start_job(state: &AppState, user_id: i64, req: StartJobParams) -> R
     }
 
     let director_system = req.director_system.trim();
-    let director_system = if director_system.is_empty() { DEFAULT_DIRECTOR_SYSTEM } else { director_system };
+    let director_system = if director_system.is_empty() {
+        DEFAULT_DIRECTOR_SYSTEM
+    } else {
+        director_system
+    };
     let scene_system = req.scene_system.trim();
-    let scene_system = if scene_system.is_empty() { DEFAULT_SCENE_SYSTEM } else { scene_system };
+    let scene_system = if scene_system.is_empty() {
+        DEFAULT_SCENE_SYSTEM
+    } else {
+        scene_system
+    };
 
     let job_id = state.next_id();
     let mut job = movie::create_job(
@@ -329,12 +346,18 @@ pub async fn start_job(state: &AppState, user_id: i64, req: StartJobParams) -> R
     Ok(job_id)
 }
 
-pub async fn poll_job(state: &AppState, user_id: i64, job_id: i64) -> Result<movie::MovieJob, AppError> {
+pub async fn poll_job(
+    state: &AppState,
+    user_id: i64,
+    job_id: i64,
+) -> Result<movie::MovieJob, AppError> {
     let mut job = movie::get_job(&state.db, job_id, user_id)
         .await?
         .ok_or(AppError::NotFound)?;
     reconcile_job(state, &mut job).await?;
-    movie::get_job(&state.db, job_id, user_id).await?.ok_or(AppError::NotFound)
+    movie::get_job(&state.db, job_id, user_id)
+        .await?
+        .ok_or(AppError::NotFound)
 }
 
 pub async fn approve(
@@ -368,7 +391,11 @@ pub async fn approve(
     Ok(job)
 }
 
-pub async fn stop(state: &AppState, user_id: i64, job_id: i64) -> Result<movie::MovieJob, AppError> {
+pub async fn stop(
+    state: &AppState,
+    user_id: i64,
+    job_id: i64,
+) -> Result<movie::MovieJob, AppError> {
     let mut job = movie::get_job(&state.db, job_id, user_id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -396,7 +423,11 @@ pub async fn stop(state: &AppState, user_id: i64, job_id: i64) -> Result<movie::
     Ok(job)
 }
 
-pub async fn resume(state: &AppState, user_id: i64, job_id: i64) -> Result<movie::MovieJob, AppError> {
+pub async fn resume(
+    state: &AppState,
+    user_id: i64,
+    job_id: i64,
+) -> Result<movie::MovieJob, AppError> {
     let mut job = movie::get_job(&state.db, job_id, user_id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -436,7 +467,11 @@ pub async fn resume(state: &AppState, user_id: i64, job_id: i64) -> Result<movie
 /// user-initiated `stop`), a `director`/`scene_prompt` failure also leaves the
 /// current scene's own `status`/`error` set to `"failed"` — those must be
 /// reset too so the resubmitted work isn't shadowed by stale failure state.
-pub async fn retry(state: &AppState, user_id: i64, job_id: i64) -> Result<movie::MovieJob, AppError> {
+pub async fn retry(
+    state: &AppState,
+    user_id: i64,
+    job_id: i64,
+) -> Result<movie::MovieJob, AppError> {
     let mut job = movie::get_job(&state.db, job_id, user_id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -471,7 +506,11 @@ pub async fn retry(state: &AppState, user_id: i64, job_id: i64) -> Result<movie:
     Ok(job)
 }
 
-pub async fn cancel_job(state: &AppState, user_id: i64, job_id: i64) -> Result<CancelOutcome, AppError> {
+pub async fn cancel_job(
+    state: &AppState,
+    user_id: i64,
+    job_id: i64,
+) -> Result<CancelOutcome, AppError> {
     let mut job = movie::get_job(&state.db, job_id, user_id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -515,7 +554,10 @@ async fn cancel_inflight_task(state: &AppState, user_id: i64, job: &movie::Movie
     if let (Some(cap), Some(id)) = (job.offload_cap.clone(), job.offload_task_id.clone()) {
         if let Ok(client) = offload_factory::chat_client(state).await {
             client
-                .cancel_task(&TaskId { cap: cap.clone(), id: id.clone() })
+                .cancel_task(&TaskId {
+                    cap: cap.clone(),
+                    id: id.clone(),
+                })
                 .await
                 .log_warn("cancel movie offload task");
         }
@@ -531,9 +573,13 @@ pub async fn delete_job(state: &AppState, user_id: i64, job_id: i64) -> Result<(
         && let Some(file) = image_generation::get_image_file(&state.db, file_id, user_id).await?
     {
         if let Ok(op) = storage::operator(state) {
-            storage::delete(op, &file.storage_path).await.log_warn("delete movie scene clip");
+            storage::delete(op, &file.storage_path)
+                .await
+                .log_warn("delete movie scene clip");
             if let Some(thumb) = file.thumbnail_storage_path.clone() {
-                storage::delete(op, &thumb).await.log_warn("delete movie scene thumbnail");
+                storage::delete(op, &thumb)
+                    .await
+                    .log_warn("delete movie scene thumbnail");
             }
         }
         image_generation::delete_image_file(&state.db, file.id, user_id).await?;
@@ -555,7 +601,9 @@ pub async fn user_job_detail(
     job_id: i64,
     user_id: i64,
 ) -> Result<movie::MovieJob, AppError> {
-    movie::get_job(&state.db, job_id, user_id).await?.ok_or(AppError::NotFound)
+    movie::get_job(&state.db, job_id, user_id)
+        .await?
+        .ok_or(AppError::NotFound)
 }
 
 /// A job's structural position — changes only on a real state-machine
@@ -615,5 +663,3 @@ async fn reconcile_job(state: &AppState, job: &mut movie::MovieJob) -> Result<()
         _ => Ok(()),
     }
 }
-
-

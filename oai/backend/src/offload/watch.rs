@@ -19,17 +19,17 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc,
+        atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
 
 use futures::{SinkExt, StreamExt};
-use serde::{Deserialize, Serialize};
 use sea_orm::DatabaseConnection;
-use tokio::sync::{broadcast, mpsc, Notify, RwLock};
-use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValue, Message};
+use serde::{Deserialize, Serialize};
+use tokio::sync::{Notify, RwLock, broadcast, mpsc};
+use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 
 use crate::{db::app_settings, error::AppError, offload::task_status::OFFLOAD_TASK_MISSING};
 
@@ -50,7 +50,10 @@ pub struct TaskKey {
 
 impl TaskKey {
     pub fn new(cap: &str, id: &str) -> Self {
-        Self { cap: cap.to_string(), id: id.to_string() }
+        Self {
+            cap: cap.to_string(),
+            id: id.to_string(),
+        }
     }
 }
 
@@ -365,9 +368,9 @@ pub async fn poll_via_watch(
         return http_poll(http, base_url, api_key, cap, id).await;
     }
     match watch.get_or_track(cap, id).await {
-        Some(snap) if snap.missing => {
-            Err(AppError::ExternalService(format!("POLL_HTTP_404:{OFFLOAD_TASK_MISSING}")))
-        }
+        Some(snap) if snap.missing => Err(AppError::ExternalService(format!(
+            "POLL_HTTP_404:{OFFLOAD_TASK_MISSING}"
+        ))),
         Some(snap) => Ok(PolledFields {
             status: snap.status.unwrap_or_else(|| "pending".to_string()),
             stage: snap.stage,
@@ -439,11 +442,17 @@ async fn send_frame(
 }
 
 fn track_frame(tasks: &[TaskKey]) -> ClientFrame {
-    ClientFrame::Track { req_id: "oai".to_string(), tasks: tasks.to_vec() }
+    ClientFrame::Track {
+        req_id: "oai".to_string(),
+        tasks: tasks.to_vec(),
+    }
 }
 
 fn untrack_frame(tasks: &[TaskKey]) -> ClientFrame {
-    ClientFrame::Untrack { req_id: "oai".to_string(), tasks: tasks.to_vec() }
+    ClientFrame::Untrack {
+        req_id: "oai".to_string(),
+        tasks: tasks.to_vec(),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -451,7 +460,11 @@ fn untrack_frame(tasks: &[TaskKey]) -> ClientFrame {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 enum ClientFrame {
     Track { req_id: String, tasks: Vec<TaskKey> },
     Untrack { req_id: String, tasks: Vec<TaskKey> },
@@ -498,9 +511,7 @@ struct WireTaskEntry {
 enum ServerFrame {
     Hello,
     Ack,
-    Update {
-        tasks: Vec<WireTaskEntry>,
-    },
+    Update { tasks: Vec<WireTaskEntry> },
     Error,
     Pong,
 }
@@ -524,7 +535,10 @@ mod tests {
         assert_eq!(f.stage.as_deref(), Some("sampling"));
         assert_eq!(f.log.as_deref(), Some("step 3/8"));
         assert!(f.output.is_none());
-        assert_eq!(f.typical_runtime_seconds, Some(Duration::from_millis(12_500)));
+        assert_eq!(
+            f.typical_runtime_seconds,
+            Some(Duration::from_millis(12_500))
+        );
     }
 
     #[tokio::test]
@@ -539,16 +553,26 @@ mod tests {
                 ]}"#,
             )
             .await;
-        assert_eq!(watch.get("imggen.x", "kept").await.unwrap().status.as_deref(), Some("running"));
+        assert_eq!(
+            watch
+                .get("imggen.x", "kept")
+                .await
+                .unwrap()
+                .status
+                .as_deref(),
+            Some("running")
+        );
         assert!(watch.get("imggen.x", "gone").await.is_none());
     }
 
     #[tokio::test]
     async fn poll_while_disconnected_uses_http_at_once_and_tracks() {
-        use axum::{routing::post, Json, Router};
+        use axum::{Json, Router, routing::post};
         let app = Router::new().route(
             "/api/task/poll/{cap}/{id}",
-            post(|| async { Json(serde_json::json!({ "status": "running", "stage": "sampling" })) }),
+            post(|| async {
+                Json(serde_json::json!({ "status": "running", "stage": "sampling" }))
+            }),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -556,13 +580,25 @@ mod tests {
 
         let (watch, mut cmd_rx) = TaskWatch::detached();
         let started = tokio::time::Instant::now();
-        let f = poll_via_watch(&watch, &reqwest::Client::new(), &base, "key", "imggen.x", "t1")
-            .await
-            .unwrap();
+        let f = poll_via_watch(
+            &watch,
+            &reqwest::Client::new(),
+            &base,
+            "key",
+            "imggen.x",
+            "t1",
+        )
+        .await
+        .unwrap();
         assert_eq!(f.status, "running");
         assert_eq!(f.stage.as_deref(), Some("sampling"));
-        assert!(started.elapsed() < FIRST_SNAPSHOT_TIMEOUT, "must not wait for a snapshot");
-        assert!(matches!(cmd_rx.try_recv(), Ok(WsCmd::Track(k)) if k == TaskKey::new("imggen.x", "t1")));
+        assert!(
+            started.elapsed() < FIRST_SNAPSHOT_TIMEOUT,
+            "must not wait for a snapshot"
+        );
+        assert!(
+            matches!(cmd_rx.try_recv(), Ok(WsCmd::Track(k)) if k == TaskKey::new("imggen.x", "t1"))
+        );
     }
 
     #[test]

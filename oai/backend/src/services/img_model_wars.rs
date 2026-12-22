@@ -188,7 +188,7 @@ pub async fn start(state: &AppState, user: i64, params: Params) -> Result<i64, A
                 high_priority: false,
                 priority: Default::default(),
                 prompt_template: params.prompt_template.clone(),
-        workflow_params: Default::default(),
+                workflow_params: Default::default(),
             },
             false,
         )

@@ -3,10 +3,7 @@
 use std::collections::HashSet;
 
 use crate::{
-    db::llm_capabilities,
-    error::AppError,
-    offload::LlmCapabilityInfo,
-    services::offload_factory,
+    db::llm_capabilities, error::AppError, offload::LlmCapabilityInfo, services::offload_factory,
     state::AppState,
 };
 

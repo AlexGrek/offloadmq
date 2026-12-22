@@ -156,7 +156,11 @@ fn staged_filename(input: &ImageFile) -> String {
         .rsplit_once('.')
         .map(|(stem, _)| stem)
         .unwrap_or(&input.filename);
-    let ext = if input.content_type == "image/png" { "png" } else { "jpg" };
+    let ext = if input.content_type == "image/png" {
+        "png"
+    } else {
+        "jpg"
+    };
     format!("resize_input_{}.{ext}", sanitize(stem))
 }
 
@@ -278,7 +282,10 @@ mod tests {
         let name = |filename: &str, content_type: &str| {
             staged_filename(&sample_file(filename, content_type))
         };
-        assert_eq!(name("my photo (1).JPEG", "image/jpeg"), "resize_input_my_photo__1_.jpg");
+        assert_eq!(
+            name("my photo (1).JPEG", "image/jpeg"),
+            "resize_input_my_photo__1_.jpg"
+        );
         assert_eq!(name("shot.png", "image/png"), "resize_input_shot.png");
         assert_eq!(name("noext", "image/jpeg"), "resize_input_noext.jpg");
     }
