@@ -42,6 +42,8 @@ import {
 import { TtsHistorySidebar, TTS_NEW_PANEL } from '../components/tts/TtsHistorySidebar'
 import { FishAudioControls, FishAudioJobSettings, type FishAudioReference } from '../components/tts/FishAudioControls'
 import { useAuth } from '../contexts/AuthContext'
+import { useCapabilityDetails } from '../hooks/useCapabilityDetails'
+import { detailInput } from '../api/capabilityDetails'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { useToolSidebarOpen } from '../hooks/useToolSidebarOpen'
 import { JobErrorBanner } from '../components/JobErrorBanner'
@@ -132,10 +134,20 @@ export default function TtsPage() {
   const viewingJob = activePanel !== TTS_NEW_PANEL
   const viewedJobId = viewingJob ? activePanel : null
 
+  const capabilityDetails = useCapabilityDetails(token)
   const voicesForSelected = useMemo<string[]>(() => {
     const cap = capabilities.find(c => c.base === selectedCap)
-    return cap?.voices ?? []
-  }, [capabilities, selectedCap])
+    if (cap?.voices?.length) return cap.voices
+    // Fish Audio's saved voices are not in the capability brackets; the agent lists them in its details.
+    const variants = detailInput(capabilityDetails, selectedCap, 'voice')?.input.variants
+    return variants?.filter((v): v is string => typeof v === 'string') ?? []
+  }, [capabilities, selectedCap, capabilityDetails])
+  const fishAgentDefaults = useMemo(() => {
+    const fields = capabilityDetails[FISH_AUDIO_CAPABILITY]?.fields ?? {}
+    return Object.fromEntries(
+      Object.entries(fields).flatMap(([k, f]) => (f.type === 'input' && f.default != null ? [[k, f.default]] : [])),
+    )
+  }, [capabilityDetails])
 
   // Fetch only — no synchronous state writes, so an effect may call it directly.
   const fetchCapabilities = useCallback(() => {
@@ -569,6 +581,7 @@ export default function TtsPage() {
                     <FishAudioControls
                       options={fishAudioOptions}
                       onOptionsChange={setFishAudioOptions}
+                      agentDefaults={fishAgentDefaults}
                       reference={reference}
                       onReferenceChange={setReference}
                     />

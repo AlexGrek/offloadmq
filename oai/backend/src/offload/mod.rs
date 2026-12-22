@@ -88,7 +88,12 @@ impl OffloadClient {
         api_key: String,
         watch: std::sync::Arc<watch::TaskWatch>,
     ) -> Self {
-        Self { http, base_url: base_url.trim_end_matches('/').to_string(), api_key, watch }
+        Self {
+            http,
+            base_url: base_url.trim_end_matches('/').to_string(),
+            api_key,
+            watch,
+        }
     }
 
     pub async fn list_llm_capabilities(&self) -> Result<Vec<LlmCapabilityInfo>, AppError> {
@@ -115,6 +120,35 @@ impl OffloadClient {
         Ok(parse_capabilities_with_prefix(&raw, prefix))
     }
 
+    /// Agent-pushed capability details (`{ "<base cap>": <opaque JSON> }`, see
+    /// docs/capability-details.md). An OffloadMQ server without the endpoint
+    /// (404) yields an empty map so callers fall back to today's behaviour.
+    pub async fn capability_details(
+        &self,
+    ) -> Result<serde_json::Map<String, serde_json::Value>, AppError> {
+        let url = format!("{}/api/capabilities/details", self.base_url);
+        let body = serde_json::json!({ "apiKey": self.api_key });
+        let resp = self
+            .http
+            .post(&url)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| AppError::ExternalService(e.to_string()))?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(serde_json::Map::new());
+        }
+        if !resp.status().is_success() {
+            return Err(AppError::ExternalService(format!(
+                "capability details endpoint returned {}",
+                resp.status()
+            )));
+        }
+        resp.json()
+            .await
+            .map_err(|e| AppError::ExternalService(e.to_string()))
+    }
+
     /// Every online capability string, extended attributes included. Callers that
     /// need more than one prefix should use this and [`parse_capabilities_with_prefix`]
     /// rather than paying for a round trip per prefix.
@@ -134,7 +168,9 @@ impl OffloadClient {
                 resp.status()
             )));
         }
-        resp.json().await.map_err(|e| AppError::ExternalService(e.to_string()))
+        resp.json()
+            .await
+            .map_err(|e| AppError::ExternalService(e.to_string()))
     }
 
     pub async fn submit_chat(
@@ -184,8 +220,10 @@ impl OffloadClient {
             let text = resp.text().await.unwrap_or_default();
             return Err(AppError::ExternalService(format!("submit failed: {text}")));
         }
-        let val: serde_json::Value =
-            resp.json().await.map_err(|e| AppError::ExternalService(e.to_string()))?;
+        let val: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| AppError::ExternalService(e.to_string()))?;
         let cap = val["id"]["cap"]
             .as_str()
             .ok_or_else(|| AppError::ExternalService("missing id.cap in submit response".into()))?
@@ -212,14 +250,21 @@ impl OffloadClient {
         messages: Vec<ChatMessage>,
         bucket_uid: &str,
     ) -> Result<BlockingPromptResult, AppError> {
-        let result = self.submit_llm_blocking(capability, messages, Some(bucket_uid)).await?;
+        let result = self
+            .submit_llm_blocking(capability, messages, Some(bucket_uid))
+            .await?;
         let text = blocking_chat_text(result.clone())?;
-        let cap = result["id"]["cap"].as_str()
-            .ok_or_else(|| AppError::ExternalService("missing id.cap in blocking response".into()))?;
-        let id = result["id"]["id"].as_str()
-            .ok_or_else(|| AppError::ExternalService("missing id.id in blocking response".into()))?;
+        let cap = result["id"]["cap"].as_str().ok_or_else(|| {
+            AppError::ExternalService("missing id.cap in blocking response".into())
+        })?;
+        let id = result["id"]["id"].as_str().ok_or_else(|| {
+            AppError::ExternalService("missing id.id in blocking response".into())
+        })?;
         Ok(BlockingPromptResult {
-            task_id: TaskId { cap: cap.to_string(), id: id.to_string() },
+            task_id: TaskId {
+                cap: cap.to_string(),
+                id: id.to_string(),
+            },
             text,
             log: result["log"].as_str().map(str::to_string),
         })
@@ -255,9 +300,13 @@ impl OffloadClient {
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(AppError::ExternalService(format!("blocking chat failed (HTTP {status}): {text}")));
+            return Err(AppError::ExternalService(format!(
+                "blocking chat failed (HTTP {status}): {text}"
+            )));
         }
-        resp.json().await.map_err(|e| AppError::ExternalService(e.to_string()))
+        resp.json()
+            .await
+            .map_err(|e| AppError::ExternalService(e.to_string()))
     }
 
     pub async fn submit_vision_task(
@@ -267,7 +316,14 @@ impl OffloadClient {
         bucket_uid: &str,
         data_preparation: Option<&serde_json::Map<String, serde_json::Value>>,
     ) -> Result<TaskId, AppError> {
-        self.submit_vision_task_with_format(capability, messages, bucket_uid, data_preparation, None).await
+        self.submit_vision_task_with_format(
+            capability,
+            messages,
+            bucket_uid,
+            data_preparation,
+            None,
+        )
+        .await
     }
 
     pub async fn submit_vision_task_with_format(
@@ -312,8 +368,10 @@ impl OffloadClient {
             let text = resp.text().await.unwrap_or_default();
             return Err(AppError::ExternalService(format!("submit failed: {text}")));
         }
-        let val: serde_json::Value =
-            resp.json().await.map_err(|e| AppError::ExternalService(e.to_string()))?;
+        let val: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| AppError::ExternalService(e.to_string()))?;
         let cap = val["id"]["cap"]
             .as_str()
             .ok_or_else(|| AppError::ExternalService("missing id.cap in submit response".into()))?
@@ -355,8 +413,10 @@ impl OffloadClient {
             let text = resp.text().await.unwrap_or_default();
             return Err(AppError::ExternalService(format!("submit failed: {text}")));
         }
-        let val: serde_json::Value =
-            resp.json().await.map_err(|e| AppError::ExternalService(e.to_string()))?;
+        let val: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| AppError::ExternalService(e.to_string()))?;
         let cap = val["id"]["cap"]
             .as_str()
             .ok_or_else(|| AppError::ExternalService("missing id.cap in submit response".into()))?
@@ -370,7 +430,10 @@ impl OffloadClient {
 
     pub fn bucket_client(&self) -> image_tasks::OffloadImageClient {
         image_tasks::OffloadImageClient::new(
-            self.http.clone(), self.base_url.clone(), self.api_key.clone(), self.watch.clone(),
+            self.http.clone(),
+            self.base_url.clone(),
+            self.api_key.clone(),
+            self.watch.clone(),
         )
     }
 
@@ -406,8 +469,10 @@ impl OffloadClient {
             let text = resp.text().await.unwrap_or_default();
             return Err(AppError::ExternalService(format!("submit failed: {text}")));
         }
-        let val: serde_json::Value =
-            resp.json().await.map_err(|e| AppError::ExternalService(e.to_string()))?;
+        let val: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| AppError::ExternalService(e.to_string()))?;
         let cap = val["id"]["cap"]
             .as_str()
             .ok_or_else(|| AppError::ExternalService("missing id.cap in submit response".into()))?
@@ -444,11 +509,25 @@ impl OffloadClient {
 
     /// Full OffloadMQ poll JSON — used by OAI debug mode.
     pub async fn poll_task_raw(&self, task_id: &TaskId) -> Result<serde_json::Value, AppError> {
-        post_poll_raw(&self.http, &self.base_url, &self.api_key, &task_id.cap, &task_id.id).await
+        post_poll_raw(
+            &self.http,
+            &self.base_url,
+            &self.api_key,
+            &task_id.cap,
+            &task_id.id,
+        )
+        .await
     }
 
     pub async fn cancel_task(&self, task_id: &TaskId) -> Result<CancelTaskResponse, AppError> {
-        post_cancel(&self.http, &self.base_url, &self.api_key, &task_id.cap, &task_id.id).await
+        post_cancel(
+            &self.http,
+            &self.base_url,
+            &self.api_key,
+            &task_id.cap,
+            &task_id.id,
+        )
+        .await
     }
 
     pub async fn delete_bucket(&self, bucket_uid: &str) -> Result<(), AppError> {
@@ -459,14 +538,23 @@ impl OffloadClient {
 fn blocking_chat_text(result: serde_json::Value) -> Result<String, AppError> {
     // Blocking submission returns the full AssignedTask (`result`); poll
     // responses use `output`. Accept both response shapes.
-    let output = result.get("result").or_else(|| result.get("output")).cloned();
+    let output = result
+        .get("result")
+        .or_else(|| result.get("output"))
+        .cloned();
     if result["status"].as_str() != Some("completed") {
-        let fallback = result["message"].as_str().unwrap_or("Prompt rewrite failed");
-        return Err(AppError::ExternalService(task_status::extract_error_text(&output, fallback)));
+        let fallback = result["message"]
+            .as_str()
+            .unwrap_or("Prompt rewrite failed");
+        return Err(AppError::ExternalService(task_status::extract_error_text(
+            &output, fallback,
+        )));
     }
     let text = task_status::extract_llm_text(&output).trim().to_string();
     if text.is_empty() {
-        return Err(AppError::ExternalService("Model returned an empty response".into()));
+        return Err(AppError::ExternalService(
+            "Model returned an empty response".into(),
+        ));
     }
     Ok(text)
 }
@@ -525,9 +613,13 @@ pub(crate) async fn post_poll_raw(
     if !resp.status().is_success() {
         let status = resp.status().as_u16();
         let text = resp.text().await.unwrap_or_default();
-        return Err(AppError::ExternalService(format!("POLL_HTTP_{status}:{text}")));
+        return Err(AppError::ExternalService(format!(
+            "POLL_HTTP_{status}:{text}"
+        )));
     }
-    resp.json().await.map_err(|e| AppError::ExternalService(e.to_string()))
+    resp.json()
+        .await
+        .map_err(|e| AppError::ExternalService(e.to_string()))
 }
 
 pub(crate) async fn post_cancel(
@@ -564,9 +656,13 @@ pub(crate) async fn post_cancel(
     if !resp.status().is_success() {
         let status = resp.status().as_u16();
         let text = resp.text().await.unwrap_or_default();
-        return Err(AppError::ExternalService(format!("CANCEL_HTTP_{status}:{text}")));
+        return Err(AppError::ExternalService(format!(
+            "CANCEL_HTTP_{status}:{text}"
+        )));
     }
-    resp.json().await.map_err(|e| AppError::ExternalService(e.to_string()))
+    resp.json()
+        .await
+        .map_err(|e| AppError::ExternalService(e.to_string()))
 }
 
 /// Strip extended attributes from a capability string: `llm.gemma4[vision;tools]`
@@ -585,9 +681,17 @@ pub fn parse_capabilities_with_prefix(raw: &[String], prefix: &str) -> Vec<Capab
                 let base = s[..open].to_string();
                 let inner = s[open + 1..].trim_end_matches(']');
                 let tags = inner.split(';').map(|t| t.to_string()).collect();
-                CapabilityInfo { base, tags, raw: s.clone() }
+                CapabilityInfo {
+                    base,
+                    tags,
+                    raw: s.clone(),
+                }
             } else {
-                CapabilityInfo { base: s.clone(), tags: vec![], raw: s.clone() }
+                CapabilityInfo {
+                    base: s.clone(),
+                    tags: vec![],
+                    raw: s.clone(),
+                }
             }
         })
         .collect()
@@ -601,23 +705,40 @@ mod blocking_chat_tests {
     async fn submits_urgent_blocking_chat_with_base_capability_and_messages() {
         use axum::{Json, Router, routing::post};
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let app = Router::new().route("/api/task/submit_blocking", post(
-            move |Json(body): Json<serde_json::Value>| async move {
+        let app = Router::new().route(
+            "/api/task/submit_blocking",
+            post(move |Json(body): Json<serde_json::Value>| async move {
                 tx.send(body).unwrap();
                 Json(serde_json::json!({
                     "status": "completed", "result": {"message": {"content": "  Rewritten bird  "}}
                 }))
-            }
-        ));
+            }),
+        );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = OffloadClient::new(Client::new(), format!("http://{address}"), "test-key".into(),
-            watch::TaskWatch::for_test());
-        let text = client.submit_chat_blocking("llm.test[tools]", vec![
-            ChatMessage { role: "system".into(), content: "Modify prompts".into() },
-            ChatMessage { role: "user".into(), content: "Rewrite a bird".into() },
-        ]).await.unwrap();
+        let client = OffloadClient::new(
+            Client::new(),
+            format!("http://{address}"),
+            "test-key".into(),
+            watch::TaskWatch::for_test(),
+        );
+        let text = client
+            .submit_chat_blocking(
+                "llm.test[tools]",
+                vec![
+                    ChatMessage {
+                        role: "system".into(),
+                        content: "Modify prompts".into(),
+                    },
+                    ChatMessage {
+                        role: "user".into(),
+                        content: "Rewrite a bird".into(),
+                    },
+                ],
+            )
+            .await
+            .unwrap();
         assert_eq!(text, "Rewritten bird");
         let body = rx.recv().await.unwrap();
         assert_eq!(body["apiKey"], "test-key");
@@ -641,7 +762,8 @@ mod blocking_chat_tests {
         }
         let error = blocking_chat_text(serde_json::json!({
             "status": "failed", "result": {"error": "Agent failed"}
-        })).unwrap_err();
+        }))
+        .unwrap_err();
         assert!(error.to_string().contains("Agent failed"));
     }
 
@@ -649,8 +771,9 @@ mod blocking_chat_tests {
     async fn submits_urgent_blocking_vision_with_frame_bucket_and_returns_task_result() {
         use axum::{Json, Router, routing::post};
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let app = Router::new().route("/api/task/submit_blocking", post(
-            move |Json(body): Json<serde_json::Value>| async move {
+        let app = Router::new().route(
+            "/api/task/submit_blocking",
+            post(move |Json(body): Json<serde_json::Value>| async move {
                 tx.send(body).unwrap();
                 Json(serde_json::json!({
                     "id": { "cap": "llm.vision", "id": "video-prompt-task" },
@@ -658,17 +781,34 @@ mod blocking_chat_tests {
                     "result": { "message": { "content": "  The bird takes flight.  " } },
                     "log": "vision inference finished"
                 }))
-            }
-        ));
+            }),
+        );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = OffloadClient::new(Client::new(), format!("http://{address}"), "test-key".into(),
-            watch::TaskWatch::for_test());
-        let result = client.submit_vision_task_blocking("llm.vision[vision]", vec![
-            ChatMessage { role: "system".into(), content: "Predict what happens next".into() },
-            ChatMessage { role: "user".into(), content: "Describe the next action from this frame".into() },
-        ], "frame-bucket").await.unwrap();
+        let client = OffloadClient::new(
+            Client::new(),
+            format!("http://{address}"),
+            "test-key".into(),
+            watch::TaskWatch::for_test(),
+        );
+        let result = client
+            .submit_vision_task_blocking(
+                "llm.vision[vision]",
+                vec![
+                    ChatMessage {
+                        role: "system".into(),
+                        content: "Predict what happens next".into(),
+                    },
+                    ChatMessage {
+                        role: "user".into(),
+                        content: "Describe the next action from this frame".into(),
+                    },
+                ],
+                "frame-bucket",
+            )
+            .await
+            .unwrap();
         assert_eq!(result.text, "The bird takes flight.");
         assert_eq!(result.task_id.cap, "llm.vision");
         assert_eq!(result.task_id.id, "video-prompt-task");

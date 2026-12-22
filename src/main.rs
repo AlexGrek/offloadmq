@@ -107,6 +107,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .route("/ping", get(agent_ping))
                 .route("/info/update", post(update_agent_info))
                 .route(
+                    "/capabilities/details",
+                    post(api::agent::update_capability_details),
+                )
+                .route(
                     "/task/poll_urgent",
                     get(api::agent::fetch_task_urgent_handler),
                 )
@@ -265,6 +269,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .route(
                     "/capabilities/list/online_ext",
                     post(api::client::capabilities_online_ext),
+                )
+                .route(
+                    "/capabilities/details",
+                    post(api::client::capabilities_details),
                 )
                 .layer(from_fn_with_state(
                     shared_state.clone(),

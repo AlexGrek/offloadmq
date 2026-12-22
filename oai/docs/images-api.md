@@ -345,6 +345,15 @@ Job list/detail, capabilities, poll, and cancel are separate job APIs (same `/ap
 
 ---
 
+## Capability details (workflow defaults)
+
+`GET /api/capability-details` returns `{ "details": { "<base capability>": … } }`, passed through
+from OffloadMQ ([format](../../docs/capability-details.md)). The Advanced section of image
+generation uses it. Each knob (steps, CFG, denoise, temperature) shows the selected workflow's
+default as its placeholder, looked up as `<workflow>.<knob>` (e.g. `txt2img.steps`). A model whose
+agent publishes details shows only the knobs its workflow maps. Without details (older agent or
+OffloadMQ), every knob is shown and the placeholder reads "default".
+
 ## Error format (JSON endpoints)
 
 Upload and metadata routes return errors as:

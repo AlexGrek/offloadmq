@@ -8,11 +8,14 @@ instead of the agent polling. HTTP polling has been removed.
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
 import aiohttp
+
+logger = logging.getLogger(__name__)
 
 from offloadmq_agent.models import (
     AgentAuth,
@@ -357,6 +360,29 @@ class OffloadMQClient:
                     status=resp.status,
                     body=text,
                 )
+        await self.push_capability_details(capabilities)
+
+    async def push_capability_details(self, capabilities: list[str]) -> None:
+        """Send per-capability details after the cap list. Best effort: an older
+        server (404) or any failure is logged and never fails the cap push."""
+        from offloadmq_agent.capability_details import collect_capability_details
+
+        try:
+            details = await asyncio.to_thread(collect_capability_details, capabilities)
+            session = await self._session()
+            async with session.post(
+                f"{self._server}/private/agent/capabilities/details",
+                json=details,
+                headers=self._headers(),
+                timeout=self._timeout,
+            ) as resp:
+                if resp.status != 200:
+                    logger.warning(
+                        "capability details push failed (%s): %s",
+                        resp.status, (await resp.text())[:200],
+                    )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("capability details push failed: %s", exc)
 
     async def resolve(self, capability: str, result: TaskResult) -> None:
         """Report a task's final result, waiting for the server to acknowledge it.

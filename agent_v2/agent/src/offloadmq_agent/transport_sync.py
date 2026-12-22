@@ -146,6 +146,19 @@ class SyncAgentTransport:
             "private", "agent", "info", "update", json_body=body, timeout=30
         )
         resp.raise_for_status()
+        from offloadmq_agent.capability_details import collect_capability_details
+
+        # Best effort, like OffloadMQClient.push_capability_details.
+        try:
+            details = collect_capability_details(capabilities)
+            r = self.post(
+                "private", "agent", "capabilities", "details",
+                json_body=details, timeout=30,
+            )
+            if r.status_code != 200:
+                logger.warning("capability details push failed (%s)", r.status_code)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("capability details push failed: %s", exc)
 
 
 def task_to_legacy_wire(task: Task) -> dict[str, Any]:

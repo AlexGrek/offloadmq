@@ -60,6 +60,20 @@ pub async fn update_agent_info(
     Ok(Json(resp))
 }
 
+/// Replace this agent's capability details (`{ "<cap>": <any JSON> }`, not parsed further).
+pub async fn update_capability_details(
+    AuthenticatedAgent(agent): AuthenticatedAgent,
+    State(state): State<Arc<AppState>>,
+    Json(details): Json<serde_json::Map<String, serde_json::Value>>,
+) -> Result<impl IntoResponse, AppError> {
+    state
+        .storage
+        .agents
+        .set_capability_details(&agent.uid, &serde_json::Value::Object(details))
+        .await?;
+    Ok(Json(json!({"status": "ok"})))
+}
+
 pub async fn register_agent(
     State(state): State<Arc<AppState>>,
     Json(req): Json<schema::AgentRegistrationRequest>,
@@ -810,7 +824,10 @@ async fn handle_agent_websocket(socket: WebSocket, agent: Agent, app_state: Arc<
                 // snapshot back through `update_agent_last_contact` (which persists
                 // the whole agent object) — silently reverting new capabilities
                 // until the agent reconnects.
-                let current_agent = app_state.storage.get_agent(&uid).unwrap_or_else(|| agent.clone());
+                let current_agent = app_state
+                    .storage
+                    .get_agent(&uid)
+                    .unwrap_or_else(|| agent.clone());
 
                 let response_text =
                     match ws_dispatch(&action, &params, &current_agent, &app_state, upload_data)

@@ -740,6 +740,25 @@ Pass header `X-MGMT-API-KEY: <management token>` (same as other Client API route
 
 ---
 
+### Get Capability Details
+
+```
+POST /api/capabilities/details
+```
+
+**Request:** `{ "apiKey": "client_secret_key_123" }`
+
+**Response:** `{ "<base capability>": <details document>, ... }`. Each document is JSON that an agent
+published with [Push Capability Details](#push-capability-details). The server does not parse it.
+The format convention is in [capability-details.md](capability-details.md).
+
+- Only online agents count. When several agents publish the same capability, the one that
+  contacted the server most recently wins.
+- Only capabilities the agent currently advertises are returned, filtered by the key's
+  capabilities. The `X-MGMT-API-KEY` override skips the key filter.
+
+---
+
 ## Agent API
 
 Base path: `/private/agent/*`
@@ -1005,6 +1024,22 @@ Update agent capabilities, tier, or system info.
   "message": "Updated"
 }
 ```
+
+---
+
+### Push Capability Details
+
+```
+POST /private/agent/capabilities/details
+Authorization: Bearer <agent JWT>
+```
+
+**Request:** a JSON object `{ "<base capability>": <any JSON>, ... }`. It replaces everything
+this agent published before. agent_v2 sends it right after each `info/update`. Any other body
+gets 400/422. The server stores the values without parsing them. The format convention is in
+[capability-details.md](capability-details.md).
+
+**Response:** `{ "status": "ok" }`
 
 ---
 

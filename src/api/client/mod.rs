@@ -109,6 +109,15 @@ pub async fn capabilities_online_ext(
     Ok(Json(caps))
 }
 
+pub async fn capabilities_details(
+    State(app_state): State<Arc<AppState>>,
+    mgmt: OptionalMgmtOverride,
+    Json(req): Json<ApiKeyRequest>,
+) -> Result<impl IntoResponse, AppError> {
+    let details = service::do_capabilities_details(&app_state, &req.api_key, mgmt.is_active())?;
+    Ok(Json(details))
+}
+
 /// Convert an UrgentSubmitOutcome to an Axum response, preserving the original JSON shape.
 fn urgent_outcome_to_response(outcome: UrgentSubmitOutcome) -> axum::response::Response {
     match outcome {

@@ -204,6 +204,11 @@ Attributes are semicolon-separated strings inside brackets. Examples:
 - Client APIs (`/api/capabilities/online`, management `/capabilities/list/online`) return only base capabilities
 - Management endpoint `/capabilities/list/online_ext` returns raw capabilities with extended attributes for inspection
 
+**Capability Details:** after `info/update`, agents push one opaque JSON document per capability
+(`POST /private/agent/capabilities/details`) describing parameters and defaults (e.g. a Comfy
+workflow's steps/CFG). Clients read them via `POST /api/capabilities/details`; the server never
+parses them. See [docs/capability-details.md](docs/capability-details.md).
+
 **Custom Capabilities:** Agents can register arbitrary capabilities with extended attributes that declare the payload schema (field names and types). See [docs/custom-capabilities.md](docs/custom-capabilities.md) for the full convention.
 
 ### Shell Jobs (`shell.*`)

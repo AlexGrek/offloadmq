@@ -28,8 +28,10 @@ const processingOptions = [
 ] as const
 
 export function FishAudioControls({
-  options, onOptionsChange, reference, onReferenceChange,
+  options, onOptionsChange, reference, onReferenceChange, agentDefaults = {},
 }: {
+  /** Defaults the agent advertises (capability details); fall back to the built-in ones. */
+  agentDefaults?: Record<string, unknown>
   options: FishAudioOptions
   onOptionsChange: (options: FishAudioOptions) => void
   reference: FishAudioReference | null
@@ -90,7 +92,7 @@ export function FishAudioControls({
                 min={option.min}
                 max={option.key === 'min_tokens_before_end' ? (options.max_tokens ?? 1024) : 'max' in option ? option.max : undefined}
                 step={'step' in option ? option.step : 1}
-                placeholder={option.defaultValue}
+                placeholder={agentDefaults[option.key] != null ? String(agentDefaults[option.key]) : option.defaultValue}
                 value={options[option.key] ?? ''}
                 onChange={event => {
                   const input = event.target

@@ -1,5 +1,7 @@
 import { ImageSizePicker } from '@/components/ImageSizePicker'
 import { useResetOnChange } from '@/hooks/useResetOnChange'
+import { useCapabilityDetails } from '@/hooks/useCapabilityDetails'
+import { detailInput, hasDetails } from '@/api/capabilityDetails'
 import { rememberedImageSize, rememberImageSize, validImageSize, VIDEO_SIZE_PRESETS, VIDEO_SIZE_STORAGE_KEY, IMAGE_SIZE_STORAGE_KEY } from '@/lib/imageSizes'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -303,6 +305,11 @@ export default function ImageGenerationPage() {
   const workflowParamsCount = Object.keys(workflowParamsForSubmit(workflowParams)).length
   const advancedActiveCount = workflowParamsCount + (overrideNegative ? 1 : 0)
   const [capability, setCapability] = useState('')
+  const capabilityDetails = useCapabilityDetails(token)
+  // Knobs the selected workflow exposes, with its defaults; no details = show all (older agents).
+  const workflowParamFields = WORKFLOW_PARAM_FIELDS
+    .map(f => ({ ...f, detail: detailInput(capabilityDetails, capability, f.key, mode) }))
+    .filter(f => f.detail || !hasDetails(capabilityDetails, capability))
   const [allCapabilities, setAllCapabilities] = useState<ImgGenCapability[]>([])
   // Start in 'loading' (not 'idle') so the picker shows its skeleton from the
   // first paint instead of flashing "No models" before the fetch begins.
@@ -2247,7 +2254,7 @@ export default function ImageGenerationPage() {
                       </MorphCollapse>
                     </div>
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                      {WORKFLOW_PARAM_FIELDS.map(f => (
+                      {workflowParamFields.map(f => (
                         <div key={f.key}>
                           <Label htmlFor={`imggen-param-${f.key}`} className="pb-1.5">{f.label}</Label>
                           <Input
@@ -2257,7 +2264,7 @@ export default function ImageGenerationPage() {
                             min={f.min}
                             max={f.max}
                             step={f.step}
-                            placeholder="default"
+                            placeholder={f.detail?.default != null ? `${String(f.detail.default)} (default)` : 'default'}
                             value={workflowParams[f.key] ?? ''}
                             onChange={e => setWorkflowParams(p => ({ ...p, [f.key]: e.target.value }))}
                             data-testid={`imggen-param-${f.key}`}

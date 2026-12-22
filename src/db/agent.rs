@@ -9,13 +9,33 @@ use uuid::Uuid;
 
 pub struct AgentStorage {
     pub db: sled::Db,
+    /// Agent uid -> capability-details JSON (opaque, see docs/capability-details.md).
+    /// Kept off the `Agent` record, which is rewritten on every heartbeat.
+    details: sled::Tree,
 }
 
 impl AgentStorage {
     pub fn new(path: &str) -> sled::Result<Self> {
-        Ok(Self {
-            db: crate::db::open_sled(path)?,
-        })
+        let db = crate::db::open_sled(path)?;
+        let details = db.open_tree("capability_details")?;
+        Ok(Self { db, details })
+    }
+
+    pub async fn set_capability_details(
+        &self,
+        id: &str,
+        details: &serde_json::Value,
+    ) -> Result<(), AppError> {
+        let bytes = serde_json::to_vec(details)
+            .map_err(|e| anyhow::anyhow!("serialize capability details: {e}"))?;
+        self.details.insert(id.as_bytes(), bytes)?;
+        self.details.flush_async().await?;
+        Ok(())
+    }
+
+    pub fn capability_details(&self, id: &str) -> Option<serde_json::Value> {
+        let data = self.details.get(id.as_bytes()).ok()??;
+        serde_json::from_slice(&data).ok()
     }
 
     fn generate_unique_uid(&self) -> String {
@@ -94,12 +114,14 @@ impl AgentStorage {
 
     pub async fn delete_agent(&self, id: &str) -> sled::Result<()> {
         self.db.remove(id.as_bytes())?;
+        self.details.remove(id.as_bytes())?;
         self.db.flush_async().await?;
         Ok(())
     }
 
     pub fn clear(&self) -> Result<(), AppError> {
         self.db.clear()?;
+        self.details.clear()?;
         Ok(())
     }
 

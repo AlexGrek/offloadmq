@@ -32,45 +32,52 @@ MAX_REFERENCE_BYTES = 16 * 1024 * 1024
 MAX_WAV_BYTES = 12 * 1024 * 1024
 
 
+# (field, kind, low, high, default, description). `high=None` means "up to max_tokens".
+# Shared by generation_args (validation) and capability details (advertised defaults).
+GENERATION_OPTIONS: tuple[tuple[str, str, float, float | None, Any, str], ...] = (
+    ("max_tokens", "int", 1, 1024, 1024, "Cap on generated audio tokens"),
+    ("min_tokens_before_end", "int", 0, None, 0, "Suppress the stop token until this many audio tokens"),
+    ("top_k", "int", 0, 2**31 - 1, 30, "Limit sampling candidates; 0 disables the limit"),
+    ("threads", "int", 0, 256, 0, "CPU threads; 0 selects automatically"),
+    ("codec_context_frames", "int", 0, 1024, None, "History included in each codec decode"),
+    ("stream_decode_stride", "int", 0, 1024, 0, "Codec decode cadence in frames"),
+    ("temperature", "float", 0, 10, 0.8, "Sampling temperature; 0 is greedy"),
+    ("top_p", "float", 0, 1, 0.8, "Nucleus sampling threshold"),
+    ("trim_silence", "bool", 0, 0, False, "Trim trailing silence"),
+    ("normalize", "bool", 0, 0, False, "Peak-normalize the WAV"),
+    ("dynamic_normalize", "bool", 0, 0, False, "Apply dynamic loudness normalization"),
+    ("stream_file", "bool", 0, 0, False, "Decode incrementally into the WAV"),
+)
+
+
 def generation_args(payload: dict[str, Any]) -> list[str]:
     args: list[str] = []
     max_tokens = payload.get("max_tokens")
     if max_tokens is None:
         max_tokens = 1024
-    for field, value, low, high in (
-        ("max_tokens", max_tokens, 1, 1024),
-        ("min_tokens_before_end", payload.get("min_tokens_before_end"), 0, max_tokens),
-        ("top_k", payload.get("top_k"), 0, 2**31 - 1),
-        ("threads", payload.get("threads"), 0, 256),
-        ("codec_context_frames", payload.get("codec_context_frames"), 0, 1024),
-        ("stream_decode_stride", payload.get("stream_decode_stride"), 0, 1024),
-    ):
+    for field, kind, low, high, _default, _desc in GENERATION_OPTIONS:
+        value = max_tokens if field == "max_tokens" else payload.get(field)
         if value is None:
             continue
-        if type(value) is not int or not low <= value <= high:
-            raise ValueError(f"{field} must be an integer between {low} and {high}")
-        args.extend(("--" + field.replace("_", "-"), str(value)))
+        flag = "--" + field.replace("_", "-")
+        if kind == "bool":
+            if type(value) is not bool:
+                raise ValueError(f"{field} must be a boolean")
+            if value:
+                args.append(flag)
+            continue
+        top = max_tokens if high is None else high
+        if kind == "int":
+            if type(value) is not int or not low <= value <= top:
+                raise ValueError(f"{field} must be an integer between {low} and {top}")
+        elif type(value) not in (int, float) or not low <= value <= top:
+            raise ValueError(f"{field} must be a number between {low} and {top}")
+        args.extend((flag, str(value)))
         if field == "codec_context_frames":
             # The pinned Windows CLI evaluates argv[++i] twice inside the max macro.
             # Repeat the number so it is applied and the next flag stays intact.
             args.append(str(value))
 
-    for field, high in (("temperature", 10), ("top_p", 1)):
-        value = payload.get(field)
-        if value is None:
-            continue
-        if type(value) not in (int, float) or not 0 <= value <= high:
-            raise ValueError(f"{field} must be a number between 0 and {high}")
-        args.extend(("--" + field.replace("_", "-"), str(value)))
-
-    for field in ("trim_silence", "normalize", "dynamic_normalize", "stream_file"):
-        value = payload.get(field)
-        if value is None:
-            continue
-        if type(value) is not bool:
-            raise ValueError(f"{field} must be a boolean")
-        if value:
-            args.append("--" + field.replace("_", "-"))
     if payload.get("stream_file") and any(
         payload.get(field) for field in ("trim_silence", "normalize", "dynamic_normalize")
     ):

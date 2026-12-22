@@ -254,6 +254,10 @@ pub fn create_app(state: Arc<AppState>, static_dir: &str) -> Router {
         .route("/api/wiki/random", get(routes::wiki::random_wiki))
         .route("/api/runners/online", get(routes::runners::list_online))
         .route(
+            "/api/capability-details",
+            get(routes::capability_details::list),
+        )
+        .route(
             "/api/tasks/cancel/{cap}/{id}",
             post(routes::tasks::cancel_offload_task),
         )
@@ -347,7 +351,8 @@ pub fn create_app(state: Arc<AppState>, static_dir: &str) -> Router {
         .route("/api/tts/capabilities", get(routes::tts::list_capabilities))
         .route(
             "/api/tts/jobs",
-            post(routes::tts::start_job).layer(DefaultBodyLimit::max(routes::tts::START_JOB_BODY_LIMIT)),
+            post(routes::tts::start_job)
+                .layer(DefaultBodyLimit::max(routes::tts::START_JOB_BODY_LIMIT)),
         )
         .route("/api/tts/jobs", get(routes::tts::list_jobs))
         .route(

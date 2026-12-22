@@ -95,6 +95,10 @@ lists the fields, ranges and defaults. OAI forwards overrides as flat task
 payload fields. Update the Windows agent to a build that supports these fields
 before using the controls.
 
+The settings show the defaults the agent publishes in its
+[capability details](../../docs/capability-details.md) as placeholders, falling back to
+the built-in ones. The voice picker uses the saved voices listed there.
+
 To clone a voice, send `multipart/form-data` with the same JSON as the
 `request` field and one WAV or MP3 file as `reference_audio` (up to 16 MiB).
 Include `reference_text` in the JSON and omit `voice` or use `"default"`.

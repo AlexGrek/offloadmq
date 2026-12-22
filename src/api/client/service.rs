@@ -486,6 +486,55 @@ pub fn do_capabilities_online(
     Ok(capabilities)
 }
 
+/// Capability details of online agents, keyed by base capability. When several agents
+/// expose one capability, the most recently contacted agent wins. Only capabilities the
+/// agent currently advertises (and the key may use) are returned.
+pub fn do_capabilities_details(
+    state: &Arc<AppState>,
+    api_key: &str,
+    skip_owner: bool,
+) -> Result<serde_json::Map<String, serde_json::Value>, AppError> {
+    let key_caps = if skip_owner {
+        None
+    } else {
+        let key = state
+            .storage
+            .client_keys
+            .find_active(api_key)?
+            .ok_or_else(|| AppError::Authorization("API key not found".to_string()))?;
+        Some(key.capabilities)
+    };
+    let agents_db = &state.storage.agents;
+    let mut agents: Vec<_> = agents_db
+        .list_all_agents()
+        .into_iter()
+        .filter(|a| a.is_online())
+        .collect();
+    agents.sort_by_key(|a| a.last_contact);
+    let mut out = serde_json::Map::new();
+    for agent in agents {
+        let Some(serde_json::Value::Object(details)) = agents_db.capability_details(&agent.uid)
+        else {
+            continue;
+        };
+        let advertised: HashSet<&str> = agent
+            .capabilities
+            .iter()
+            .map(|c| base_capability(c))
+            .collect();
+        for (cap, value) in details {
+            let base = base_capability(&cap).to_string();
+            let allowed = key_caps
+                .as_ref()
+                .is_none_or(|k| ApiKeysStorage::has_capability(k, &base));
+            if allowed && advertised.contains(base.as_str()) {
+                out.insert(base, value);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Proactively notify a connected agent that a task it holds has been cancelled,
 /// so it can stop work immediately instead of learning on its next progress or
 /// resolve call. No-op for HTTP-only agents (not connected over WS) — they keep
@@ -636,6 +685,94 @@ mod tests {
             .initialize_from_list(&config.client_api_keys)
             .expect("init client keys");
         (state, guard)
+    }
+
+    #[tokio::test]
+    async fn capabilities_details_newest_agent_wins_and_filters() {
+        use crate::models::{Agent, CommunicationMethod};
+        use crate::schema::SystemInfo;
+        use serde_json::json;
+
+        let (state, _guard) = test_state();
+        let agents = &state.storage.agents;
+        let now = Utc::now();
+        let mk = |uid: &str, secs_ago: i64, caps: &[&str]| Agent {
+            uid: uid.into(),
+            uid_short: uid.into(),
+            personal_login_token: String::new(),
+            registered_at: now,
+            last_contact: Some(now - chrono::TimeDelta::seconds(secs_ago)),
+            last_comm_method: CommunicationMethod::Http,
+            capabilities: caps.iter().map(|c| c.to_string()).collect(),
+            tier: 0,
+            capacity: 1,
+            system_info: SystemInfo {
+                os: "t".into(),
+                client: "t".into(),
+                runtime: "t".into(),
+                cpu_arch: "t".into(),
+                cpu_model: None,
+                total_memory_gb: 0,
+                gpu: None,
+                machine_id: None,
+            },
+            app_version: None,
+            display_name: None,
+        };
+        let entries = [
+            (
+                mk("old", 60, &["imggen.a[txt2img]"]),
+                json!({"imggen.a": 1, "tts.x": 9}),
+            ),
+            (mk("new", 5, &["imggen.a"]), json!({"imggen.a": 2})),
+            (mk("offline", 600, &["imggen.a"]), json!({"imggen.a": 3})),
+        ];
+        for (agent, details) in &entries {
+            agents
+                .db
+                .insert(
+                    agent.uid.as_bytes(),
+                    rmp_serde::to_vec_named(agent).unwrap(),
+                )
+                .unwrap();
+            agents
+                .set_capability_details(&agent.uid, details)
+                .await
+                .unwrap();
+        }
+
+        // Newest online agent wins; "tts.x" is not advertised; offline agent ignored.
+        let all = do_capabilities_details(&state, "", true).unwrap();
+        assert_eq!(serde_json::Value::Object(all), json!({"imggen.a": 2}));
+
+        state
+            .storage
+            .client_keys
+            .upsert_key(
+                "limited-key",
+                &crate::models::ClientApiKey {
+                    key: "limited-key".into(),
+                    capabilities: vec!["llm.*".into()],
+                    is_predefined: false,
+                    created: now,
+                    is_revoked: false,
+                },
+            )
+            .unwrap();
+        assert!(
+            do_capabilities_details(&state, "limited-key", false)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            do_capabilities_details(&state, "owner-key", false)
+                .unwrap()
+                .len(),
+            1
+        );
+
+        agents.delete_agent("new").await.unwrap();
+        assert!(agents.capability_details("new").is_none());
     }
 
     #[tokio::test]
