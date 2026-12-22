@@ -730,6 +730,7 @@ pub(super) fn build_promoted_payload(params: &ImagePipelineParams, input_filenam
     if let Some(length) = params.video_length {
         payload["length"] = serde_json::json!(length);
     }
+    image_pipeline_params::apply_workflow_params(&mut payload, &params.workflow_params);
     payload
 }
 

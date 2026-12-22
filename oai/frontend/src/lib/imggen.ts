@@ -427,7 +427,28 @@ export function parseVideoLength(raw: string): number {
   return Math.min(300, Math.max(1, Math.round(n)))
 }
 
+/** Per-job workflow knobs. Bounds mirror `WORKFLOW_PARAM_LIMITS` in the backend. */
+export const WORKFLOW_PARAM_FIELDS = [
+  { key: 'steps', label: 'Steps', min: 1, max: 150, step: 1 },
+  { key: 'cfg', label: 'CFG', min: 0, max: 30, step: 0.1 },
+  { key: 'denoise', label: 'Denoise', min: 0, max: 1, step: 0.05 },
+  { key: 'temperature', label: 'Temperature', min: 0, max: 2, step: 0.05 },
+] as const
+
+/** Form strings → request map; blank / non-numeric fields are dropped (workflow default). */
+export function workflowParamsForSubmit(raw: Record<string, string>): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const f of WORKFLOW_PARAM_FIELDS) {
+    const text = raw[f.key]?.trim()
+    if (!text) continue
+    const n = Number(text)
+    if (Number.isFinite(n)) out[f.key] = Math.min(f.max, Math.max(f.min, n))
+  }
+  return out
+}
+
 export interface ApplyPipelineToNewFormHandlers {
+  setWorkflowParams: (v: Record<string, string>) => void
   setMode: (mode: ImgGenMode) => void
   setPrompt: (v: string) => void
   setNegativePrompt: (v: string) => void
@@ -495,6 +516,7 @@ export function pipelineParamsFromStored(stored: Record<string, unknown>): Image
     // without one leave it unknown so the form keeps the user's choice.
     high_priority: nested ? Boolean(nested.high_priority) : undefined,
     prompt_template: storedPromptTemplate(stored),
+    workflow_params: asParamRecord(nested?.workflow_params) as Record<string, number> | undefined,
   }
 }
 
@@ -555,6 +577,9 @@ function applyPipelineParamsCore(
   handlers.setPrompt(p.prompt)
   handlers.setNegativePrompt(p.negative_prompt?.trim() ?? '')
   handlers.setOverrideNegative(!!p.override_negative)
+  handlers.setWorkflowParams(
+    Object.fromEntries(Object.entries(p.workflow_params ?? {}).map(([k, v]) => [k, String(v)])),
+  )
   if (availableCapabilities?.length) {
     const cap = pickListedCapability(p.capability, availableCapabilities)
     if (cap) handlers.setCapability(cap)

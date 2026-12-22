@@ -23,6 +23,48 @@ pub struct RescaleParams {
 pub const MIN_UPSCALE_SCALE: f64 = 1.0;
 pub const MAX_UPSCALE_SCALE: f64 = 3.0;
 
+/// Sampler knobs a user may override per job, with inclusive bounds. They travel as
+/// `secondary_prompts.<name>`; the agent only applies the ones the workflow's
+/// `params.json` maps, so an unmapped knob is silently ignored (workflow default).
+pub const WORKFLOW_PARAM_LIMITS: &[(&str, f64, f64)] = &[
+    ("steps", 1.0, 150.0),
+    ("cfg", 0.0, 30.0),
+    ("denoise", 0.0, 1.0),
+    ("temperature", 0.0, 2.0),
+];
+
+pub fn validate_workflow_params(
+    params: &std::collections::BTreeMap<String, f64>,
+) -> Result<(), crate::error::AppError> {
+    for (name, value) in params {
+        let ok = WORKFLOW_PARAM_LIMITS
+            .iter()
+            .find(|(n, _, _)| n == name)
+            .is_some_and(|(_, lo, hi)| value.is_finite() && (*lo..=*hi).contains(value));
+        if !ok {
+            return Err(crate::error::AppError::BadRequest(format!(
+                "invalid workflow parameter {name}={value}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Merge the overrides into the payload's `secondary_prompts` (steps as an integer).
+pub fn apply_workflow_params(
+    payload: &mut serde_json::Value,
+    params: &std::collections::BTreeMap<String, f64>,
+) {
+    for (name, value) in params {
+        let v = if name == "steps" {
+            serde_json::json!(value.round() as i64)
+        } else {
+            serde_json::json!(value)
+        };
+        payload["secondary_prompts"][name] = v;
+    }
+}
+
 /// A persisted post-generation upscale, replayed on retry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpscaleParams {
@@ -88,6 +130,9 @@ pub struct ImagePipelineParams {
     /// replayed on retry so the retried result also refreshes the saved-prompt preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_template: Option<String>,
+    /// Per-job steps / cfg / denoise / temperature overrides; absent = workflow default.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub workflow_params: std::collections::BTreeMap<String, f64>,
 }
 
 impl ImagePipelineParams {
@@ -124,6 +169,7 @@ impl ImagePipelineParams {
             high_priority: false,
             priority: Default::default(),
             prompt_template: None,
+            workflow_params: Default::default(),
             rescale: if job.workflow == "img2img" {
                 Some(RescaleParams {
                     enabled: true,

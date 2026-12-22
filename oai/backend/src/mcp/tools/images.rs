@@ -506,6 +506,7 @@ async fn generate(ctx: &ToolContext, a: GenerateArgs) -> Result<ToolOutput, AppE
             high_priority: false,
             priority: Default::default(),
             prompt_template: Some(template.clone()),
+        workflow_params: Default::default(),
         };
         match image_jobs::start_job_with_upscale(&ctx.state, ctx.user_id, params, upscale.clone()).await {
             Ok(id) => job_ids.push(id),

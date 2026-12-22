@@ -224,6 +224,7 @@ pub(super) async fn reconcile_video(state: &AppState, job: &mut movie::MovieJob)
                 high_priority: false,
                 priority: Default::default(),
                 prompt_template: None,
+        workflow_params: Default::default(),
             },
         )
         .await?;

@@ -146,6 +146,8 @@ import {
   parseVideoLength,
   DEFAULT_VIDEO_LENGTH,
   rescaleDataPrep,
+  WORKFLOW_PARAM_FIELDS,
+  workflowParamsForSubmit,
   type ImgGenMode,
   type ImggenRouteState,
   type ApplyPipelineToNewFormHandlers,
@@ -294,6 +296,12 @@ export default function ImageGenerationPage() {
   const reverse = useReverseSubstitutions(token, prompt, setPrompt)
   const [negativePrompt, setNegativePrompt] = useState('')
   const [overrideNegative, setOverrideNegative] = useState(false)
+  // Collapsed "Advanced" section: negative prompt + steps/cfg/denoise/temperature
+  // (blank = workflow default).
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [workflowParams, setWorkflowParams] = useState<Record<string, string>>({})
+  const workflowParamsCount = Object.keys(workflowParamsForSubmit(workflowParams)).length
+  const advancedActiveCount = workflowParamsCount + (overrideNegative ? 1 : 0)
   const [capability, setCapability] = useState('')
   const [allCapabilities, setAllCapabilities] = useState<ImgGenCapability[]>([])
   // Start in 'loading' (not 'idle') so the picker shows its skeleton from the
@@ -975,6 +983,7 @@ export default function ImageGenerationPage() {
       setPrompt,
       setNegativePrompt,
       setOverrideNegative,
+      setWorkflowParams,
       setCapability,
       setWidth,
       setHeight,
@@ -1513,6 +1522,7 @@ export default function ImageGenerationPage() {
       external_resize: isInputImageMode(mode) && !inpainting && externalResize,
       high_priority: isAdmin && highPriority,
       prompt_template: prompt.trim() || null,
+      workflow_params: workflowParamsForSubmit(workflowParams),
     }
   }
 
@@ -2191,34 +2201,74 @@ export default function ImageGenerationPage() {
                 <RecentPlaceholders onInsert={insertRecentPlaceholder} />
               </div>
 
-              <div className="sm:col-span-2">
-                <div className="flex items-center justify-between gap-2 pb-1.5">
-                  <Label htmlFor="negative-prompt">Negative prompt</Label>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 text-xs"
-                    onClick={() => setOverrideNegative(v => !v)}
-                    data-testid="imggen-negative-toggle"
-                  >
-                    {overrideNegative ? 'use model default' : 'override'}
-                  </Button>
-                </div>
-                <MorphCollapse show={overrideNegative}>
-                  <PromptTextarea
-                    id="negative-prompt"
-                    value={negativePrompt}
-                    onChange={setNegativePrompt}
-                    bucket="imggen-negative"
-                    token={token}
-                    rows={2}
-                    placeholder="e.g. blurry, deformed, low quality"
-                    data-testid="imggen-negative-prompt"
-                  />
-                </MorphCollapse>
-                <MorphCollapse show={!overrideNegative}>
-                  <p className="text-xs text-muted-foreground">Using workflow default negative prompt.</p>
+              <div className="sm:col-span-2" data-testid="imggen-advanced">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="-ml-2 h-7 text-xs text-muted-foreground"
+                  aria-expanded={advancedOpen}
+                  onClick={() => setAdvancedOpen(v => !v)}
+                  data-testid="imggen-advanced-toggle"
+                >
+                  <ChevronDown className={`mr-1 size-3.5 transition-transform ${advancedOpen ? '' : '-rotate-90'}`} />
+                  Advanced{advancedActiveCount > 0 ? ` (${advancedActiveCount})` : ''}
+                </Button>
+                <MorphCollapse show={advancedOpen}>
+                  <div className="space-y-4 pt-2">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 pb-1.5">
+                        <Label htmlFor="negative-prompt">Negative prompt</Label>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 text-xs"
+                          onClick={() => setOverrideNegative(v => !v)}
+                          data-testid="imggen-negative-toggle"
+                        >
+                          {overrideNegative ? 'use model default' : 'override'}
+                        </Button>
+                      </div>
+                      <MorphCollapse show={overrideNegative}>
+                        <PromptTextarea
+                          id="negative-prompt"
+                          value={negativePrompt}
+                          onChange={setNegativePrompt}
+                          bucket="imggen-negative"
+                          token={token}
+                          rows={2}
+                          placeholder="e.g. blurry, deformed, low quality"
+                          data-testid="imggen-negative-prompt"
+                        />
+                      </MorphCollapse>
+                      <MorphCollapse show={!overrideNegative}>
+                        <p className="text-xs text-muted-foreground">Using workflow default negative prompt.</p>
+                      </MorphCollapse>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      {WORKFLOW_PARAM_FIELDS.map(f => (
+                        <div key={f.key}>
+                          <Label htmlFor={`imggen-param-${f.key}`} className="pb-1.5">{f.label}</Label>
+                          <Input
+                            id={`imggen-param-${f.key}`}
+                            type="number"
+                            inputMode="decimal"
+                            min={f.min}
+                            max={f.max}
+                            step={f.step}
+                            placeholder="default"
+                            value={workflowParams[f.key] ?? ''}
+                            onChange={e => setWorkflowParams(p => ({ ...p, [f.key]: e.target.value }))}
+                            data-testid={`imggen-param-${f.key}`}
+                          />
+                        </div>
+                      ))}
+                      <p className="col-span-2 text-xs text-muted-foreground sm:col-span-4">
+                        Blank uses the workflow default. A model ignores values its workflow doesn't expose.
+                      </p>
+                    </div>
+                  </div>
                 </MorphCollapse>
               </div>
 

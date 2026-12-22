@@ -51,6 +51,8 @@ export interface ImagePipelineParams {
   high_priority?: boolean
   /** The prompt as typed, before placeholder substitution. Absent on older jobs. */
   prompt_template?: string | null
+  /** steps / cfg / denoise / temperature overrides; absent = workflow default. */
+  workflow_params?: Record<string, number>
 }
 
 export interface StartImageJobRequest {
@@ -84,6 +86,8 @@ export interface StartImageJobRequest {
   /** Prompt as typed, before placeholder expansion. The finished job's thumbnail
    *  becomes the preview of the saved prompt with exactly this text. */
   prompt_template?: string | null
+  /** steps / cfg / denoise / temperature overrides; omitted knobs use the workflow default. */
+  workflow_params?: Record<string, number>
 }
 
 /** Whether the External resize option can be offered, and when it defaults on. */

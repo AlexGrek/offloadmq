@@ -599,6 +599,7 @@ async fn submit(
                     high_priority: false,
                     priority: Default::default(),
                     prompt_template: step.prompt_template.clone(),
+        workflow_params: Default::default(),
                 },
                 true,
             )

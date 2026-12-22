@@ -712,6 +712,7 @@ async fn submit(
                     high_priority: false,
                     priority: Default::default(),
                     prompt_template: Some(job.prompt_template.clone()),
+        workflow_params: Default::default(),
                 },
                 true,
             )

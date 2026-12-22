@@ -56,6 +56,9 @@ pub struct StartJobParams {
     /// caller omits it, `start_job` uses the prompt as received (before `{?}`).
     #[serde(default)]
     pub prompt_template: Option<String>,
+    /// steps / cfg / denoise / temperature overrides; see `WORKFLOW_PARAM_LIMITS`.
+    #[serde(default)]
+    pub workflow_params: std::collections::BTreeMap<String, f64>,
 }
 
 impl StartJobParams {
@@ -421,6 +424,7 @@ pub(super) fn validate_start_job(req: &StartJobParams, workflow: &str) -> Result
     if req.prompt.trim().is_empty() {
         return Err(AppError::BadRequest("prompt is required".into()));
     }
+    image_pipeline_params::validate_workflow_params(&req.workflow_params)?;
     if !req.capability.starts_with("imggen.") {
         return Err(AppError::BadRequest(
             "capability must start with imggen.".into(),
@@ -502,6 +506,7 @@ pub(super) fn start_params_from_pipeline(p: &ImagePipelineParams) -> StartJobPar
         high_priority: p.high_priority,
         priority: p.priority,
         prompt_template: p.prompt_template.clone(),
+        workflow_params: p.workflow_params.clone(),
     }
 }
 
@@ -534,6 +539,7 @@ pub(super) fn build_pipeline_params(
             .map(str::trim)
             .filter(|t| !t.is_empty())
             .map(ToOwned::to_owned),
+        workflow_params: req.workflow_params.clone(),
     }
 }
 
@@ -672,6 +678,7 @@ pub(super) fn build_submit_payload(
     if let Some(length) = req.video_length {
         payload["length"] = serde_json::json!(length);
     }
+    image_pipeline_params::apply_workflow_params(&mut payload, &req.workflow_params);
     payload
 }
 
@@ -769,6 +776,26 @@ mod tests {
             build_submit_payload(&req, "txt2img", None)["secondary_prompts"]["negative"],
             "blurry"
         );
+    }
+
+    #[test]
+    fn workflow_params_reach_payload_and_are_validated() {
+        let mut req: StartJobParams = serde_json::from_value(serde_json::json!({
+            "capability": "imggen.test", "prompt": "x", "width": 512, "height": 512,
+            "override_negative": true, "negative_prompt": "blurry",
+            "workflow_params": { "steps": 12.0, "cfg": 2.5 }
+        }))
+        .unwrap();
+        let payload = build_submit_payload(&req, "txt2img", None);
+        assert_eq!(payload["secondary_prompts"]["steps"], 12);
+        assert_eq!(payload["secondary_prompts"]["cfg"], 2.5);
+        assert_eq!(payload["secondary_prompts"]["negative"], "blurry");
+        assert!(validate_start_job(&req, "txt2img").is_ok());
+        req.workflow_params.insert("steps".into(), 0.0);
+        assert!(validate_start_job(&req, "txt2img").is_err());
+        req.workflow_params.clear();
+        req.workflow_params.insert("bogus".into(), 1.0);
+        assert!(validate_start_job(&req, "txt2img").is_err());
     }
 
     #[test]
