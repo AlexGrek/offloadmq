@@ -14,11 +14,11 @@ def _write_workflow(root: Path) -> None:
     wf = root / "flux"
     wf.mkdir(parents=True)
     graph = {
-        "3": {"class_type": "KSampler", "inputs": {"steps": 28, "cfg": 3.5, "model": ["4", 0]}},
+        "3": {"class_type": "KSampler", "inputs": {"steps": 28, "cfg": 3.5, "seed": 1, "width": 512, "model": ["4", 0]}},
         "6": {"class_type": "CLIPTextEncode", "inputs": {"text": "a cat"}},
     }
     params = {"steps": [["3", "steps"]], "cfg": [["3", "cfg"]], "denoise": None,
-              "prompt": [["6", "text"]], "model": [["3", "model"]]}
+              "seed": [["3", "seed"]], "width": [["3", "width"]], "prompt": [["6", "text"]], "model": [["3", "model"]]}
     (wf / "txt2img.json").write_text(json.dumps(graph))
     (wf / "txt2img.params.json").write_text(json.dumps(params))
 
@@ -33,7 +33,7 @@ def test_comfy_details_read_workflow_defaults(tmp_path: Path, monkeypatch: pytes
     assert fields["txt2img.steps"]["default"] == 28
     assert fields["txt2img.steps"]["input"] == {"kind": "numericBounded", "min": 1, "max": 150}
     assert fields["txt2img.cfg"]["default"] == 3.5
-    # Unmapped (null) knob, string prompt and wired model are not advertised.
+    # Seed/size, unmapped (null) knob, string prompt and wired model are not advertised.
     assert set(fields) == {"txt2img.steps", "txt2img.cfg"}
     assert "debug.echo" not in details
 

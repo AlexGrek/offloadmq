@@ -29,6 +29,9 @@ _KNOB_BOUNDS: dict[str, tuple[float, float]] = {
     "temperature": (0, 2),
 }
 
+# Knobs that are inputs, not tunable defaults (a seed default is meaningless; size is set by the client).
+_SKIP_KNOBS = {"seed", "width", "height"}
+
 # Capability prefix -> workflows sub-namespace (None = flat imggen layout).
 _COMFY_NAMESPACES: dict[str, str | None] = {
     "imggen": None,
@@ -58,7 +61,7 @@ def _comfy_details(prefix: str, name: str) -> dict[str, Any] | None:
         except (OSError, ValueError):
             continue
         for knob, targets in param_map.items():
-            if not targets:
+            if not targets or knob in _SKIP_KNOBS:
                 continue
             node_id, input_name = targets[0]
             value = graph.get(str(node_id), {}).get("inputs", {}).get(input_name)
