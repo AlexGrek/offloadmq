@@ -1049,3 +1049,14 @@ export function estimateQueue(
     partial: estimated > 0 && estimated < active.length,
   }
 }
+
+/**
+ * Failed jobs in the loaded history (the newest jobs the list endpoint returns) not yet retried here.
+ * shortcut: `retried` lives in page state, so a reload offers the same failures again; persist it if that bites.
+ */
+export function recentFailedJobs<T extends { job_id: string; status: string }>(
+  jobs: readonly T[],
+  retried: ReadonlySet<string>,
+): T[] {
+  return jobs.filter(j => j.status === 'failed' && !retried.has(j.job_id))
+}

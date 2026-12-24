@@ -98,6 +98,10 @@ test('theme drop-down switches named themes, keeps .dark in sync and persists', 
     ['hyperpop', true],
     ['arcade-neon', true],
     ['acid-berry', true],
+    ['gelato-club', false],
+    ['lemon-riviera', false],
+    ['velvet-disco', true],
+    ['electric-reef', true],
     ['dark', true],
   ] as const) {
     await page.getByTestId('theme-picker').click()
@@ -109,13 +113,13 @@ test('theme drop-down switches named themes, keeps .dark in sync and persists', 
     seen.add(state.bg)
   }
   // Every theme paints a different background.
-  expect(seen.size).toBe(49)
+  expect(seen.size).toBe(53)
 
   await page.getByTestId('theme-picker').click()
-  await page.getByTestId('theme-option-graphite').click()
+  await page.getByTestId('theme-option-electric-reef').click()
   await page.reload()
-  expect(await html(page)).toMatchObject({ theme: 'graphite', dark: true })
-  expect(await page.evaluate(() => localStorage.getItem('oai_theme'))).toBe('graphite')
+  expect(await html(page)).toMatchObject({ theme: 'electric-reef', dark: true })
+  expect(await page.evaluate(() => localStorage.getItem('oai_theme'))).toBe('electric-reef')
 })
 
 test('styled themes change radius, fonts and element looks', async ({ page, request }) => {
@@ -166,6 +170,10 @@ test('styled themes change radius, fonts and element looks', async ({ page, requ
     ['hyperpop', { radius: '1.05rem', font: /Nunito/, buttonRadius: '9999px' }],
     ['arcade-neon', { radius: '0.5rem', font: /Chakra Petch/, buttonRadius: '6.4px' }],
     ['acid-berry', { radius: '0.95rem', font: /Bricolage Grotesque/, buttonRadius: '12px' }],
+    ['gelato-club', { radius: '1.15rem', font: /Nunito/, buttonRadius: '12px' }],
+    ['lemon-riviera', { radius: '0.65rem', font: /Geist/, buttonRadius: '8.32px' }],
+    ['velvet-disco', { radius: '0.8rem', font: /Bricolage Grotesque/, buttonRadius: '10.24px' }],
+    ['electric-reef', { radius: '0.5rem', font: /Inter/, buttonRadius: '6.4px' }],
   ] as const) {
     await page.getByTestId('theme-picker').click()
     await page.getByTestId(`theme-option-${id}`).click()
@@ -194,7 +202,9 @@ test('styled themes change radius, fonts and element looks', async ({ page, requ
 
 for (const [status, phase] of [['running', 'determinate'], ['pending', 'indeterminate']] as const) {
   test(`dopamine themes customize ${phase} job progress bars and honor reduced motion`, async ({ page }) => {
-    const now = new Date(Date.now() - 4_000).toISOString()
+    const clock = new Date()
+    await page.clock.setFixedTime(clock)
+    const now = new Date(clock.getTime() - 4_000).toISOString()
     const png = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
       'base64',
@@ -280,6 +290,10 @@ for (const [status, phase] of [['running', 'determinate'], ['pending', 'indeterm
       ['hyperpop', '16px', 'dp-hyper-beam'],
       ['arcade-neon', '18px', 'dp-arcade-glint'],
       ['acid-berry', '16px', 'dp-berry-flow'],
+      ['gelato-club', '12px', 'dopamine-brights-shimmer'],
+      ['lemon-riviera', '12px', 'dopamine-brights-shimmer'],
+      ['velvet-disco', '12px', 'dopamine-brights-shimmer'],
+      ['electric-reef', '12px', 'dopamine-brights-shimmer'],
     ] as const) {
       await page.getByTestId('theme-picker').click()
       await page.getByTestId(`theme-option-${id}`).click()

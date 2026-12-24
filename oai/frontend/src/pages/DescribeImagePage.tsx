@@ -75,6 +75,7 @@ import {
   formatDuration,
   rescaleDataPrep,
   type RescaleState,
+  recentFailedJobs,
 } from '../lib/imggen'
 import { cn } from '../lib/utils'
 import { pastedImageFiles } from '../lib/clipboardImages'
@@ -164,6 +165,7 @@ export default function DescribeImagePage() {
 
   const [submitting, setSubmitting] = useState(false)
   const [retrying, setRetrying] = useState(false)
+  const [retriedFailedIds, setRetriedFailedIds] = useState<ReadonlySet<string>>(() => new Set())
   const [polling, setPolling] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [canceling, setCanceling] = useState(false)
@@ -470,6 +472,27 @@ export default function DescribeImagePage() {
     }
   }
 
+  const recentFailures = useMemo(() => recentFailedJobs(jobs, retriedFailedIds), [jobs, retriedFailedIds])
+
+  async function onRetryRecentFailures() {
+    if (!token || recentFailures.length === 0) return
+    const ids = recentFailures.map(j => j.job_id)
+    setRetrying(true)
+    setError(null)
+    let failed = 0
+    for (const id of ids) {
+      try {
+        await retryDescribeJob(token, id)
+      } catch {
+        failed++
+      }
+    }
+    setRetriedFailedIds(prev => new Set([...prev, ...ids]))
+    await loadJobs()
+    if (failed > 0) setError(`${failed} of ${ids.length} retries failed to submit.`)
+    setRetrying(false)
+  }
+
   async function onDelete(jobId: string) {
     if (!token) return
     setDeleting(true)
@@ -617,6 +640,25 @@ export default function DescribeImagePage() {
         isMobile={isMobile}
         onClose={() => setSidebarOpen(false)}
         testId="describe-sidebar"
+        headerAction={
+          recentFailures.length > 0 && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => void onRetryRecentFailures()}
+              disabled={retrying}
+              title={`Restart all recent failures (${recentFailures.length})`}
+              aria-label={`Restart all recent failures (${recentFailures.length})`}
+              data-testid="describe-retry-failures"
+              className="relative text-destructive"
+            >
+              <RotateCcw className="size-4" />
+              <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-0.5 text-[9px] font-semibold leading-none text-white">
+                {recentFailures.length > 99 ? '99+' : recentFailures.length}
+              </span>
+            </Button>
+          )
+        }
       >
         <DescribeHistorySidebar
           jobs={jobs}

@@ -457,6 +457,14 @@ Examples: `job.created`, `offload.output_bucket.create`, `offload.input.upload`,
 
 ---
 
+## Restart all recent failures
+
+Sidebar-header icon button (`imggen-retry-failures` / `describe-retry-failures`, with a count badge) on
+Image Generation and Describe image. It shows only when the loaded history (the newest jobs from the list
+endpoint) has `failed` jobs, and it calls the existing per-job retry on each one. Already-retried ids live in
+page state (`recentFailedJobs` in `lib/imggen.ts`), so a reload offers them again. Mocked e2e:
+`oai/e2e/tests/retry-failures.spec.ts`.
+
 ## Cancel
 
 | UI | API |

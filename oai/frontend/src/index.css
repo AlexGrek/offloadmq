@@ -29,6 +29,7 @@
 @import "./themes/flux.css";
 @import "./themes/dopamine.css";
 @import "./themes/dopamine-progress.css";
+@import "./themes/dopamine-brights.css";
 
 @custom-variant dark (&:is(.dark *));
 

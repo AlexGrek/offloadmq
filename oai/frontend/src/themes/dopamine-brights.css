@@ -1,0 +1,235 @@
+/* Keep the wallpaper on the body so dialogs, sidebars, and generated media can cover it. */
+:root:is([data-theme='gelato-club'], [data-theme='lemon-riviera'], [data-theme='velvet-disco'], [data-theme='electric-reef']) {
+    --card-foreground: var(--foreground);
+    --popover: var(--card);
+    --popover-foreground: var(--foreground);
+    --secondary-foreground: var(--foreground);
+    --accent-foreground: var(--foreground);
+    --sidebar: var(--card);
+    --sidebar-foreground: var(--foreground);
+    --sidebar-primary: var(--primary);
+    --sidebar-primary-foreground: var(--primary-foreground);
+    --sidebar-accent: var(--accent);
+    --sidebar-accent-foreground: var(--accent-foreground);
+    --sidebar-border: var(--border);
+    --sidebar-ring: var(--ring);
+
+    accent-color: var(--primary);
+    caret-color: var(--primary);
+    scrollbar-color: var(--input) transparent;
+
+    & body {
+        background-image: var(--theme-wallpaper);
+        background-size: var(--theme-wallpaper-size, auto);
+        background-attachment: fixed;
+    }
+
+    & [data-slot='topbar'] {
+        background-color: color-mix(in srgb, var(--card) 90%, transparent);
+        border-image: var(--theme-ribbon) 1;
+    }
+
+    & [data-slot='brand'] {
+        color: var(--primary);
+    }
+
+    & [data-slot='app-tile'] {
+        --tile-color: var(--chart-1);
+        background-color: var(--card);
+        background-image: radial-gradient(ellipse at 90% 0%, color-mix(in srgb, var(--tile-color) 28%, transparent), transparent 75%);
+        box-shadow: 0 3px 0 var(--border);
+
+        &:nth-child(4n + 2) { --tile-color: var(--chart-2); }
+        &:nth-child(4n + 3) { --tile-color: var(--chart-3); }
+        &:nth-child(4n + 4) { --tile-color: var(--chart-4); }
+
+        &:hover {
+            border-color: color-mix(in srgb, var(--tile-color) 55%, var(--border));
+            box-shadow: 0 4px 0 var(--border), 0 12px 24px -14px var(--tile-color);
+        }
+    }
+
+    & :is([data-slot='dialog-content'], [data-slot='sheet-content'], [data-slot='dropdown-menu-content']) {
+        background-image: var(--theme-ribbon);
+        background-repeat: no-repeat;
+        background-size: 100% 3px;
+        box-shadow: 0 0 0 1px var(--border), 0 18px 44px -18px var(--theme-glow);
+    }
+
+    & [data-slot='button'][data-variant='default'] {
+        background-image: var(--theme-button);
+        font-weight: 700;
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 5px 14px -5px var(--theme-glow);
+
+        &:hover:not(:disabled) {
+            box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), 0 7px 20px -5px var(--theme-glow);
+        }
+    }
+
+    & :is([data-slot='app-tile'], [data-slot='button'][data-variant='default']):focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 3px;
+    }
+
+    & [data-slot='dropdown-menu-radio-item'][data-state='checked'] {
+        background-color: var(--accent);
+        color: var(--accent-foreground);
+    }
+
+    & ::selection {
+        background-color: var(--accent);
+        color: var(--accent-foreground);
+    }
+
+    & [data-slot='job-progress-track'] {
+        height: 0.75rem;
+        box-shadow: inset 0 0 0 1px var(--border);
+    }
+
+    & [data-slot='job-progress']:not([data-overrun]) :is([data-slot='job-progress-fill'], [data-slot='job-progress-sweep']) {
+        background-image: var(--theme-ribbon);
+        background-size: 200% 100%;
+
+        @media (prefers-reduced-motion: no-preference) {
+            animation: dopamine-brights-shimmer 2.8s ease-in-out infinite alternate;
+        }
+    }
+}
+
+@keyframes dopamine-brights-shimmer {
+    from { background-position: 0% 50%; }
+    to { background-position: 100% 50%; }
+}
+
+/* Sorbet stripes, creamy surfaces, and raspberry enamel. */
+:root[data-theme='gelato-club'] {
+    --radius: 1.15rem;
+    --app-font-sans: 'Nunito', system-ui, sans-serif;
+    --app-font-display: 'Fredoka', system-ui, sans-serif;
+    --background: #fff4e7;
+    --foreground: #402138;
+    --card: #fffbf6;
+    --primary: #9d2068;
+    --primary-foreground: #ffffff;
+    --secondary: #f1e5f6;
+    --muted: #fae9e3;
+    --muted-foreground: #72455b;
+    --accent: #e5f4bf;
+    --destructive: #ac2349;
+    --border: #e7b9bb;
+    --input: #c77b9c;
+    --ring: #ad3678;
+    --chart-1: #eb78a7;
+    --chart-2: #a4c851;
+    --chart-3: #f8a768;
+    --chart-4: #ac8df5;
+    --chart-5: #50a995;
+    --theme-glow: #9d206880;
+    --theme-ribbon: linear-gradient(90deg, #dc5594, #ffa476, #bad766, #9d75ea, #dc5594);
+    --theme-button: linear-gradient(115deg, #9d2068, #ae3b48);
+    --theme-wallpaper:
+        radial-gradient(ellipse at 12% 10%, #ffb6d0a6, transparent 52%),
+        radial-gradient(ellipse at 94% 76%, #c5e499b8, transparent 48%),
+        repeating-linear-gradient(125deg, #ffad8c2b 0 19px, transparent 19px 38px);
+}
+
+:root[data-theme='gelato-club'] [data-slot='button'][data-variant='default'] {
+    border-radius: 9999px;
+}
+
+/* Cobalt tilework, lemon enamel, and a sunlit paper ground. */
+:root[data-theme='lemon-riviera'] {
+    --radius: 0.65rem;
+    --app-font-display: 'Cormorant Garamond', Georgia, serif;
+    --background: #fffbe1;
+    --foreground: #1b2b60;
+    --card: #fffefa;
+    --primary: #2342be;
+    --primary-foreground: #ffffff;
+    --secondary: #e6ecff;
+    --muted: #f3edcf;
+    --muted-foreground: #4f5879;
+    --accent: #ffe67a;
+    --destructive: #b52c3c;
+    --border: #c2cdef;
+    --input: #869cdb;
+    --ring: #2753cf;
+    --chart-1: #5384f4;
+    --chart-2: #e6bb32;
+    --chart-3: #ec8162;
+    --chart-4: #55b3a3;
+    --chart-5: #8c71cd;
+    --theme-glow: #2342be80;
+    --theme-ribbon: linear-gradient(90deg, #2342be, #6a99fd, #ffdb50, #ffa06b, #2342be);
+    --theme-button: linear-gradient(120deg, #2137ae, #2454c1);
+    --theme-wallpaper:
+        radial-gradient(ellipse at 82% 4%, #ffda5ac4, transparent 49%),
+        radial-gradient(ellipse at 5% 76%, #94b3ffc4, transparent 58%),
+        repeating-conic-gradient(from 45deg, #3159c923 0% 25%, transparent 25% 50%);
+    --theme-wallpaper-size: auto, auto, 36px 36px;
+}
+
+/* Rose gold spotlights and diagonal pinstripes over aubergine velvet. */
+:root[data-theme='velvet-disco'] {
+    --radius: 0.8rem;
+    --app-font-sans: 'Bricolage Grotesque', system-ui, sans-serif;
+    --app-font-display: 'Syne', system-ui, sans-serif;
+    --background: #1c0b23;
+    --foreground: #fff2ef;
+    --card: #2b1530;
+    --primary: #ff8dd7;
+    --primary-foreground: #391132;
+    --secondary: #482044;
+    --muted: #391b39;
+    --muted-foreground: #ddb8d4;
+    --accent: #5a254e;
+    --destructive: #ff90a0;
+    --border: #73446b;
+    --input: #9a5b8a;
+    --ring: #ffc57b;
+    --chart-1: #f07ed5;
+    --chart-2: #f3ae64;
+    --chart-3: #ac8cff;
+    --chart-4: #f47683;
+    --chart-5: #7ec9ee;
+    --theme-glow: #ef66b999;
+    --theme-ribbon: linear-gradient(90deg, #ee71ce, #ffc57b, #f79498, #ab81ff, #ee71ce);
+    --theme-button: linear-gradient(112deg, #ff8dd7, #ffc57b);
+    --theme-wallpaper:
+        radial-gradient(ellipse at 12% 3%, #b62a788c, transparent 55%),
+        radial-gradient(ellipse at 91% 0%, #b5643b80, transparent 50%),
+        radial-gradient(ellipse at 95% 90%, #6b39a47d, transparent 50%),
+        repeating-linear-gradient(135deg, #f5a6df14 0 1px, transparent 1px 17px);
+}
+
+/* Bioluminescent ripples in deep teal with sea-glass controls. */
+:root[data-theme='electric-reef'] {
+    --radius: 0.5rem;
+    --app-font-sans: 'Inter', system-ui, sans-serif;
+    --app-font-display: 'Chakra Petch', system-ui, sans-serif;
+    --background: #071f26;
+    --foreground: #e8fff8;
+    --card: #102c36;
+    --primary: #60f2d2;
+    --primary-foreground: #07312c;
+    --secondary: #174450;
+    --muted: #153942;
+    --muted-foreground: #add3d8;
+    --accent: #205750;
+    --destructive: #ff9c99;
+    --border: #367078;
+    --input: #508a91;
+    --ring: #d3fb69;
+    --chart-1: #46d6bd;
+    --chart-2: #78a5ff;
+    --chart-3: #b3dd62;
+    --chart-4: #ff8b83;
+    --chart-5: #bf92ef;
+    --theme-glow: #46d6bd80;
+    --theme-ribbon: linear-gradient(90deg, #30bbff, #60f2d2, #d3fb69, #60f2d2, #30bbff);
+    --theme-button: linear-gradient(120deg, #60f2d2, #c9f477);
+    --theme-wallpaper:
+        radial-gradient(ellipse at 86% 84%, #3466a0a6, transparent 52%),
+        repeating-radial-gradient(ellipse at 5% 10%, #7ffadc26 0 1px, transparent 2px 23px),
+        radial-gradient(ellipse at 2% 8%, #0d947e96, transparent 59%);
+}

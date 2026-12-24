@@ -154,6 +154,7 @@ import {
   type ImggenRouteState,
   type ApplyPipelineToNewFormHandlers,
   type RescaleState,
+  recentFailedJobs,
 } from '../lib/imggen'
 import { ExternalResizeToggle } from '../components/ExternalResizeToggle'
 import { keepIfUnchanged, mergeJobList, upsertJob } from '../lib/jobMerge'
@@ -357,6 +358,7 @@ export default function ImageGenerationPage() {
   const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [retrying, setRetrying] = useState(false)
+  const [retriedFailedIds, setRetriedFailedIds] = useState<ReadonlySet<string>>(() => new Set())
   const [polling, setPolling] = useState(false)
   const [priorityBusyJobId, setPriorityBusyJobId] = useState<string | null>(null)
   const [activePanel, setActivePanel] = useState<string>(IMGGEN_NEW_PANEL)
@@ -1179,6 +1181,34 @@ export default function ImageGenerationPage() {
     }
   }
 
+  const recentFailures = useMemo(() => recentFailedJobs(jobs, retriedFailedIds), [jobs, retriedFailedIds])
+
+  async function onRetryRecentFailures() {
+    if (!token || recentFailures.length === 0) return
+    const ids = recentFailures.map(j => j.job_id)
+    setRetrying(true)
+    setError(null)
+    let failed = 0
+    for (const id of ids) {
+      try {
+        await retryImageJob(token, id)
+      } catch {
+        failed++
+      }
+    }
+    setRetriedFailedIds(prev => new Set([...prev, ...ids]))
+    try {
+      const list = await listImageJobs(token)
+      setJobs(prev => mergeJobList(prev, list, imageJobFingerprint))
+    } catch (e) {
+      setError((e as Error).message)
+    }
+    if (failed > 0) setError(`${failed} of ${ids.length} retries failed to submit.`)
+    else setInfo(`Retried ${ids.length} failed job${ids.length === 1 ? '' : 's'}.`)
+    void refreshRunningImageJobs()
+    setRetrying(false)
+  }
+
   async function onCancelJob(jobId: string) {
     if (!token) return
     setError(null)
@@ -1711,6 +1741,23 @@ export default function ImageGenerationPage() {
         testId="imggen-pipelines-sidebar"
         headerAction={
           <div className="flex items-center gap-1">
+            {recentFailures.length > 0 && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => void onRetryRecentFailures()}
+                disabled={retrying}
+                title={`Restart all recent failures (${recentFailures.length})`}
+                aria-label={`Restart all recent failures (${recentFailures.length})`}
+                data-testid="imggen-retry-failures"
+                className="relative text-destructive"
+              >
+                <RotateCcw className="size-4" />
+                <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-0.5 text-[9px] font-semibold leading-none text-white">
+                  {recentFailures.length > 99 ? '99+' : recentFailures.length}
+                </span>
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon-sm"

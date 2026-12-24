@@ -49,6 +49,8 @@ export const THEMES = [
   { id: 'candy-pop', label: 'Candy Pop', emoji: '🍬', mode: 'light', swatch: ['#fff5fa', '#e6197d'] },
   { id: 'citrus-zing', label: 'Citrus Zing', emoji: '🍋', mode: 'light', swatch: ['#f9ffe6', '#e85304'] },
   { id: 'memphis-pop', label: 'Memphis Pop', emoji: '🛼', mode: 'light', swatch: ['#f4f7ff', '#2952ff'] },
+  { id: 'gelato-club', label: 'Gelato Club', emoji: '🍨', mode: 'light', swatch: ['#fff4e7', '#9d2068'] },
+  { id: 'lemon-riviera', label: 'Lemon Riviera', emoji: '⛱️', mode: 'light', swatch: ['#fffbe1', '#2342be'] },
   { id: 'dark', label: 'Dark', emoji: '🌑', mode: 'dark', swatch: ['oklch(0.145 0 0)', 'oklch(0.922 0 0)'] },
   { id: 'graphite', label: 'Graphite', emoji: '🪨', mode: 'dark', swatch: ['oklch(0.3 0 0)', 'oklch(0.85 0 0)'] },
   { id: 'midnight', label: 'Midnight', emoji: '🌌', mode: 'dark', swatch: ['oklch(0.2 0.04 265)', 'oklch(0.7 0.14 250)'] },
@@ -78,6 +80,8 @@ export const THEMES = [
   { id: 'hyperpop', label: 'Hyperpop', emoji: '⚡', mode: 'dark', swatch: ['#110822', '#ff2df0'] },
   { id: 'arcade-neon', label: 'Arcade Neon', emoji: '🕹️', mode: 'dark', swatch: ['#0b0d26', '#08f7fe'] },
   { id: 'acid-berry', label: 'Acid Berry', emoji: '🫐', mode: 'dark', swatch: ['#170a1c', '#c8ff00'] },
+  { id: 'velvet-disco', label: 'Velvet Disco', emoji: '🪩', mode: 'dark', swatch: ['#1c0b23', '#ff8dd7'] },
+  { id: 'electric-reef', label: 'Electric Reef', emoji: '🪸', mode: 'dark', swatch: ['#071f26', '#60f2d2'] },
 ] as const satisfies readonly ThemeDef[]
 
 export type ThemeId = (typeof THEMES)[number]['id']
