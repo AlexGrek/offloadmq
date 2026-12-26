@@ -692,7 +692,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Background: move finished tasks past their 7-day retention from the live
     // `assigned` tree into the archive, at startup and then every 3 hours. Runs
-    // on a blocking thread — walking a large tree is synchronous sled I/O.
+    // on a blocking thread — walking a large tree is synchronous DB I/O.
     {
         let state = shared_state.clone();
         tokio::spawn(async move {
@@ -860,10 +860,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Rebuild each sled database under `root` to reclaim disk (opt-in via
+/// Compact each database under `root` to reclaim disk (opt-in via
 /// `DB_COMPACT_ON_START`). Must run before any of them is opened. A failure on
-/// one database is logged and skipped — the original is left in place and the
-/// server starts regardless.
+/// one database is logged and skipped.
 fn compact_databases_on_start(root: &str) {
     const DBS: [&str; 7] = [
         "tasks",
@@ -874,14 +873,15 @@ fn compact_databases_on_start(root: &str) {
         "buckets",
         "client_api_keys",
     ];
-    let cache_mb = offloadmq::db::sled_cache_mb();
     info!(
         "DB_COMPACT_ON_START set: compacting {} database(s) under {}",
         DBS.len(),
         root
     );
     for name in DBS {
-        let path = std::path::Path::new(root).join(name);
+        let path = std::path::Path::new(root)
+            .join(offloadmq::db::REDB_DIR)
+            .join(name);
         if !path.is_dir() {
             info!(
                 "Compaction: {} does not exist yet, skipping",
@@ -890,19 +890,13 @@ fn compact_databases_on_start(root: &str) {
             continue;
         }
         let started = std::time::Instant::now();
-        match offloadmq::db::compact::compact_sled_dir(&path, cache_mb) {
-            Ok(r) => info!(
-                "Compaction: {} {} -> {} bytes in {:.1}s (backup kept at {})",
+        match offloadmq::db::compact(&path) {
+            Ok(()) => info!(
+                "Compaction: {} done in {:.1}s",
                 name,
-                r.bytes_before,
-                r.bytes_after,
-                started.elapsed().as_secs_f32(),
-                r.backup.display()
+                started.elapsed().as_secs_f32()
             ),
-            Err(e) => warn!(
-                "Compaction of {} failed, original left untouched: {:#}",
-                name, e
-            ),
+            Err(e) => warn!("Compaction of {} failed: {}", name, e),
         }
     }
 }

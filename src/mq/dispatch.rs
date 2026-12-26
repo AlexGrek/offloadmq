@@ -7,7 +7,7 @@
 //! `AssignedTask` over the agent's WebSocket.
 //!
 //! Safety / concurrency:
-//! - Assignment atomicity (the urgent store / Sled transaction inside `take_task`)
+//! - Assignment atomicity (the urgent store / DB transaction inside `take_task`)
 //!   is the single-winner guarantee: concurrent dispatches and HTTP pollers cannot
 //!   both claim the same task; losers see `AppError::Conflict` and move on.
 //! - The dispatcher never holds a registry lock across `.await` and uses

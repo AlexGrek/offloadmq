@@ -2,7 +2,9 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sled::Db;
+use std::ops::Bound;
+
+use crate::db::{Tree, open_trees};
 
 /// Keys deleted per round by the retention sweep (bounds its memory use).
 const CLEANUP_BATCH: usize = 1000;
@@ -25,15 +27,13 @@ pub struct ServiceMessage {
 /// This enables efficient prefix-based range scans by class.
 /// message_kind is stored only in the value — not indexed.
 pub struct ServiceMessageStorage {
-    _db: Db,
-    tree: sled::Tree,
+    tree: Tree,
 }
 
 impl ServiceMessageStorage {
     pub fn open(path: &str) -> Result<Self> {
-        let db = crate::db::open_sled(path)?;
-        let tree = db.open_tree("service_messages")?;
-        Ok(Self { _db: db, tree })
+        let [tree] = open_trees(path, ["service_messages"])?;
+        Ok(Self { tree })
     }
 
     /// Append a new message. record_id is generated automatically.
@@ -73,7 +73,10 @@ impl ServiceMessageStorage {
             Some(c) => {
                 let end_key = format!("{}|{}", class, c);
                 self.tree
-                    .range(prefix.as_bytes()..end_key.as_bytes())
+                    .range(
+                        Bound::Included(prefix.as_bytes()),
+                        Bound::Excluded(end_key.as_bytes()),
+                    )
                     .rev()
                     .take(limit + 1)
                     .filter_map(|item| item.ok())
@@ -83,7 +86,7 @@ impl ServiceMessageStorage {
             // First page: all items for this class, newest first
             None => self
                 .tree
-                .scan_prefix(prefix.as_bytes())
+                .scan_prefix(&prefix)
                 .rev()
                 .take(limit + 1)
                 .filter_map(|item| item.ok())
@@ -112,7 +115,7 @@ impl ServiceMessageStorage {
     fn cleanup_in_batches(&self, max_age_days: i64, batch_size: usize) -> Result<usize> {
         let cutoff = Utc::now() - chrono::Duration::days(max_age_days);
         let mut deleted = 0;
-        let mut batch: Vec<sled::IVec> = Vec::with_capacity(batch_size);
+        let mut batch: Vec<Vec<u8>> = Vec::with_capacity(batch_size);
 
         for item in self.tree.iter() {
             let (k, v) = item?;
@@ -122,20 +125,12 @@ impl ServiceMessageStorage {
             if msg.timestamp < cutoff {
                 batch.push(k);
                 if batch.len() >= batch_size {
-                    deleted += self.flush_delete_batch(&mut batch)?;
+                    deleted += self.tree.remove_all(batch.drain(..))?;
                 }
             }
         }
-        deleted += self.flush_delete_batch(&mut batch)?;
+        deleted += self.tree.remove_all(batch.drain(..))?;
         Ok(deleted)
-    }
-
-    fn flush_delete_batch(&self, batch: &mut Vec<sled::IVec>) -> Result<usize> {
-        let n = batch.len();
-        for k in batch.drain(..) {
-            self.tree.remove(&k)?;
-        }
-        Ok(n)
     }
 }
 

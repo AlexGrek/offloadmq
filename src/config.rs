@@ -207,7 +207,7 @@ pub struct AppConfig {
     pub heuristics: HeuristicsConfig,
     pub stale_agents: StaleAgentsConfig,
     pub retention: RetentionConfig,
-    /// Rebuild every sled DB at startup to reclaim disk (env: DB_COMPACT_ON_START,
+    /// Compact every database at startup to reclaim disk (env: DB_COMPACT_ON_START,
     /// default: off). See docs/database-maintenance.md.
     pub db_compact_on_start: bool,
     pub agent_ws: AgentWsConfig,

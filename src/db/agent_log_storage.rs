@@ -1,10 +1,11 @@
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sled::Db;
+
+use crate::db::{Tree, open_trees};
 
 /// Severity level of an agent log record. Stored as a fixed-width prefix in the
-/// Sled key so that prefix scans by severity are O(matching) and never require
+/// storage key so that prefix scans by severity are O(matching) and never require
 /// a full table scan.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "UPPERCASE")]
@@ -62,7 +63,7 @@ pub struct AgentLogRecord {
     pub timestamp: DateTime<Utc>,
 }
 
-/// Persistent agent log store backed by a dedicated Sled tree (`agent_logs`).
+/// Persistent agent log store backed by a dedicated tree (`agent_logs`).
 ///
 /// Key layout: `{severity_prefix}|{agent_id}|{record_id}`
 /// - `severity_prefix` is a fixed 2-char tag (see [`LogSeverity::key_prefix`]).
@@ -73,15 +74,13 @@ pub struct AgentLogRecord {
 ///   currently iterate the full tree (one severity at a time would not be a
 ///   strict subset of any per-severity prefix because the agent_id is below).
 pub struct AgentLogStorage {
-    _db: Db,
-    tree: sled::Tree,
+    tree: Tree,
 }
 
 impl AgentLogStorage {
     pub fn open(path: &str) -> Result<Self> {
-        let db = crate::db::open_sled(path)?;
-        let tree = db.open_tree("agent_logs")?;
-        Ok(Self { _db: db, tree })
+        let [tree] = open_trees(path, ["agent_logs"])?;
+        Ok(Self { tree })
     }
 
     fn build_key(severity: LogSeverity, agent_id: &str, record_id: &str) -> String {
@@ -140,7 +139,7 @@ impl AgentLogStorage {
         let prefix = format!("{}|", severity.key_prefix());
         let iter = self
             .tree
-            .scan_prefix(prefix.as_bytes())
+            .scan_prefix(&prefix)
             .rev()
             .filter_map(|item| item.ok())
             .filter_map(|(_, v)| Self::decode(&v));
@@ -154,7 +153,7 @@ impl AgentLogStorage {
         let mut collected: Vec<AgentLogRecord> = Vec::new();
         for severity in LogSeverity::all() {
             let prefix = format!("{}|{}|", severity.key_prefix(), agent_id);
-            for (_, v) in self.tree.scan_prefix(prefix.as_bytes()).rev().flatten() {
+            for (_, v) in self.tree.scan_prefix(&prefix).rev().flatten() {
                 if let Some(rec) = Self::decode(&v) {
                     collected.push(rec);
                 }
@@ -183,7 +182,7 @@ impl AgentLogStorage {
             let prefix = format!("{}|", severity.key_prefix());
             for (_, v) in self
                 .tree
-                .scan_prefix(prefix.as_bytes())
+                .scan_prefix(&prefix)
                 .rev()
                 .take(take_per_severity)
                 .flatten()
@@ -210,13 +209,9 @@ impl AgentLogStorage {
             if let Some(rec) = Self::decode(&v)
                 && rec.timestamp < cutoff
             {
-                to_delete.push(k.to_vec());
+                to_delete.push(k);
             }
         }
-        let n = to_delete.len();
-        for k in to_delete {
-            let _ = self.tree.remove(k);
-        }
-        Ok(n)
+        Ok(self.tree.remove_all(to_delete)?)
     }
 }

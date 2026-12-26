@@ -3,11 +3,9 @@ use std::collections::HashSet;
 use anyhow::Result;
 use chrono::Utc;
 use log::info;
-use sled::Db;
-use sled::Transactional;
-use sled::transaction::{ConflictableTransactionError, TransactionError, abort};
 
 use crate::{
+    db::{Tree, open_trees},
     error::AppError,
     models::{AssignedTask, UnassignedTask},
     schema::{TaskId, TaskPriority, TaskStatus},
@@ -49,22 +47,20 @@ fn activity_time(task: &AssignedTask) -> chrono::DateTime<Utc> {
 }
 
 pub struct TaskStorage {
-    _db: Db,
-    unassigned: sled::Tree,
-    assigned: sled::Tree,
-    archived: sled::Tree,
+    unassigned: Tree,
+    assigned: Tree,
+    archived: Tree,
 }
 
 impl TaskStorage {
     /// Open or create a new task storage in the given path
     pub fn open(path: &str) -> Result<Self> {
-        let db = crate::db::open_sled(path)?;
-        let unassigned = db.open_tree("tasks_unassigned")?;
-        let assigned = db.open_tree("tasks_assigned")?;
-        let archived = db.open_tree("tasks_archived")?;
+        let [unassigned, assigned, archived] = open_trees(
+            path,
+            ["tasks_unassigned", "tasks_assigned", "tasks_archived"],
+        )?;
 
         Ok(Self {
-            _db: db,
             unassigned,
             assigned,
             archived,
@@ -86,9 +82,9 @@ impl TaskStorage {
 
     /// Atomically update the scheduling priority of a still-unassigned task.
     ///
-    /// Runs inside a single Sled transaction on `tasks_unassigned`: if the key
-    /// is missing (never existed, or already removed by `assign_task`, cancel,
-    /// or timeout sweep), returns `Ok(None)` without inserting anything —
+    /// The write only replaces an existing entry: if the key is missing (never
+    /// existed, or removed meanwhile by `assign_task`, cancel, or timeout
+    /// sweep), returns `Ok(None)` without inserting anything —
     /// guaranteeing an already-claimed task can never be resurrected.
     pub fn update_unassigned_priority(
         &self,
@@ -96,35 +92,27 @@ impl TaskStorage {
         priority: TaskPriority,
     ) -> Result<Option<TaskPriority>, AppError> {
         let key = Self::make_key(id);
-        let res = self.unassigned.transaction(|un| {
-            let Some(value) = un.get(key.as_bytes())? else {
+        let Some(value) = self.unassigned.get(key.as_bytes())? else {
+            return Ok(None);
+        };
+        let mut task: UnassignedTask = rmp_serde::from_slice(&value)?;
+        let previous = task.data.priority;
+        if previous != priority {
+            task.data.priority = priority;
+            let bytes = rmp_serde::to_vec_named(&task)?;
+            if !self.unassigned.replace(key.as_bytes(), bytes)? {
                 return Ok(None);
-            };
-            let mut task: UnassignedTask = rmp_serde::from_slice(&value)
-                .map_err(|e| ConflictableTransactionError::Abort(AppError::from(e)))?;
-            let previous = task.data.priority;
-            if previous != priority {
-                task.data.priority = priority;
-                let bytes = rmp_serde::to_vec_named(&task)
-                    .map_err(|e| ConflictableTransactionError::Abort(AppError::from(e)))?;
-                un.insert(key.as_bytes(), bytes)?;
             }
-            Ok(Some(previous))
-        });
-
-        match res {
-            Ok(prev) => Ok(prev),
-            Err(TransactionError::Abort(err)) => Err(err),
-            Err(TransactionError::Storage(e)) => Err(AppError::Database(e)),
         }
+        Ok(Some(previous))
     }
 
     /// Move a task from unassigned to assigned when agent confirms.
     ///
     /// The remove-from-unassigned + insert-into-assigned pair runs in a single
-    /// Sled transaction so the task is never momentarily absent from both trees
-    /// and a crash cannot drop it. Serialization happens outside the closure;
-    /// the transactional `remove` is the arbiter against concurrent claims.
+    /// transaction so the task is never momentarily absent from both trees
+    /// and a crash cannot drop it. Serialization happens outside the transaction;
+    /// the `remove` inside it is the arbiter against concurrent claims.
     pub fn assign_task(&self, id: &TaskId, agent_id: &str) -> Result<AssignedTask, AppError> {
         let key = Self::make_key(id);
         let value = self
@@ -135,23 +123,12 @@ impl TaskStorage {
         let assigned = unassigned.assign_to(agent_id);
         let bytes = rmp_serde::to_vec_named(&assigned)?;
 
-        let res = (&self.unassigned, &self.assigned).transaction(move |(un, asg)| {
-            // If the task is gone, a racer (another agent or the timeout sweep)
-            // already claimed it — abort so we don't resurrect a stale copy.
-            if un.remove(key.as_bytes())?.is_none() {
-                return abort(());
-            }
-            asg.insert(key.as_bytes(), bytes.clone())?;
-            Ok(())
-        });
-
-        match res {
-            Ok(()) => Ok(assigned),
-            Err(TransactionError::Abort(())) => {
-                Err(AppError::Conflict(format!("Task already taken: {}", id)))
-            }
-            Err(TransactionError::Storage(e)) => Err(AppError::Database(e)),
+        // If the task is gone, a racer (another agent or the timeout sweep)
+        // already claimed it.
+        if self.unassigned.move_all(&self.assigned, [(key, bytes)])? == 0 {
+            return Err(AppError::Conflict(format!("Task already taken: {}", id)));
         }
+        Ok(assigned)
     }
 
     /// Archive terminal tasks whose retention window (7 days from completion)
@@ -170,7 +147,7 @@ impl TaskStorage {
     fn archive_stale_tasks_in_batches(&self, batch_size: usize) -> Result<usize> {
         let cutoff = Utc::now() - chrono::Duration::days(ARCHIVE_RETENTION_DAYS);
         let mut archived = 0;
-        let mut batch: Vec<(sled::IVec, sled::IVec)> = Vec::with_capacity(batch_size);
+        let mut batch: Vec<(Vec<u8>, Vec<u8>)> = Vec::with_capacity(batch_size);
 
         for item in self.assigned.iter() {
             let (k, v) = item?;
@@ -179,24 +156,12 @@ impl TaskStorage {
             if task.status.is_terminal() && retain_from < cutoff {
                 batch.push((k, v));
                 if batch.len() >= batch_size {
-                    archived += self.flush_archive_batch(&mut batch)?;
+                    archived += self.assigned.move_all(&self.archived, batch.drain(..))?;
                 }
             }
         }
-        archived += self.flush_archive_batch(&mut batch)?;
+        archived += self.assigned.move_all(&self.archived, batch.drain(..))?;
         Ok(archived)
-    }
-
-    /// Insert into the archive before removing from `assigned`, so a crash
-    /// between the two leaves a duplicate (harmless, re-archived next sweep)
-    /// rather than a lost task.
-    fn flush_archive_batch(&self, batch: &mut Vec<(sled::IVec, sled::IVec)>) -> Result<usize> {
-        let n = batch.len();
-        for (k, v) in batch.drain(..) {
-            self.archived.insert(&k, v)?;
-            self.assigned.remove(&k)?;
-        }
-        Ok(n)
     }
 
     /// Permanently delete archived tasks whose retention clock (`finished_at`,
@@ -210,7 +175,7 @@ impl TaskStorage {
     fn purge_archived_in_batches(&self, retention_days: i64, batch_size: usize) -> Result<usize> {
         let cutoff = Utc::now() - chrono::Duration::days(retention_days);
         let mut purged = 0;
-        let mut batch: Vec<sled::IVec> = Vec::with_capacity(batch_size);
+        let mut batch: Vec<Vec<u8>> = Vec::with_capacity(batch_size);
 
         for item in self.archived.iter() {
             let (k, v) = item?;
@@ -219,20 +184,12 @@ impl TaskStorage {
             if retain_from < cutoff {
                 batch.push(k);
                 if batch.len() >= batch_size {
-                    purged += self.flush_purge_batch(&mut batch)?;
+                    purged += self.archived.remove_all(batch.drain(..))?;
                 }
             }
         }
-        purged += self.flush_purge_batch(&mut batch)?;
+        purged += self.archived.remove_all(batch.drain(..))?;
         Ok(purged)
-    }
-
-    fn flush_purge_batch(&self, batch: &mut Vec<sled::IVec>) -> Result<usize> {
-        let n = batch.len();
-        for k in batch.drain(..) {
-            self.archived.remove(&k)?;
-        }
-        Ok(n)
     }
 
     /// Revert an assigned task back to the unassigned queue.
@@ -260,26 +217,17 @@ impl TaskStorage {
             created_at: assigned.created_at,
         };
         let bytes = rmp_serde::to_vec_named(&unassigned)?;
-        let res = (&self.assigned, &self.unassigned).transaction(move |(asg, un)| {
-            // If the assigned record is gone, a concurrent resolve / sweep handled
-            // it — abort so we don't resurrect a stale copy.
-            if asg.remove(key.as_bytes())?.is_none() {
-                return abort(());
-            }
-            un.insert(key.as_bytes(), bytes.clone())?;
-            Ok(())
-        });
-        match res {
-            Ok(()) => Ok(Some(unassigned)),
-            Err(TransactionError::Abort(())) => Ok(None),
-            Err(TransactionError::Storage(e)) => Err(AppError::Database(e)),
+        // If the assigned record is gone, a concurrent resolve / sweep handled it.
+        if self.assigned.move_all(&self.unassigned, [(key, bytes)])? == 0 {
+            return Ok(None);
         }
+        Ok(Some(unassigned))
     }
 
     /// Remove an unassigned task by id (returns true if it existed)
     pub fn remove_unassigned(&self, id: &TaskId) -> Result<bool> {
         let key = Self::make_key(id);
-        Ok(self.unassigned.remove(key.as_bytes())?.is_some())
+        Ok(self.unassigned.remove(key.as_bytes())?)
     }
 
     /// Get an unassigned task by id
@@ -305,7 +253,12 @@ impl TaskStorage {
     pub fn update_assigned(&self, assigned: &AssignedTask) -> Result<()> {
         let bytes = rmp_serde::to_vec_named(assigned)?;
         let key = Self::make_key(&assigned.id);
-        self.assigned.insert(key.as_bytes(), bytes)?;
+        // Progress updates are frequent and expendable; anything else must stick.
+        if matches!(assigned.status, TaskStatus::Starting | TaskStatus::Running) {
+            self.assigned.insert_relaxed(key.as_bytes(), bytes)?;
+        } else {
+            self.assigned.insert(key.as_bytes(), bytes)?;
+        }
         Ok(())
     }
 
@@ -322,7 +275,7 @@ impl TaskStorage {
         let prefix = format!("{}|", capability);
         let mut result = Vec::new();
 
-        for item in self.unassigned.scan_prefix(prefix.as_bytes()) {
+        for item in self.unassigned.scan_prefix(&prefix) {
             let (_k, v) = item?;
             let task: UnassignedTask = rmp_serde::from_slice(&v)?;
             result.push(task);
@@ -343,7 +296,6 @@ impl TaskStorage {
         let mut result = Vec::new();
         // The iter() method returns an iterator over all key-value pairs in the tree.
         for item in self.unassigned.iter() {
-            // Each item is a sled::Result<(IVec, IVec)>
             let (_key, value) = item?;
             let task: UnassignedTask = rmp_serde::from_slice(&value)?;
             result.push(task);
@@ -378,7 +330,7 @@ impl TaskStorage {
             // The atomic remove is the arbiter: if it returns None, an agent
             // (or another sweep) claimed the task between the scan and now.
             // Skip it so we never overwrite a legitimate assigned record.
-            if self.unassigned.remove(key.as_bytes())?.is_none() {
+            if !self.unassigned.remove(key.as_bytes())? {
                 continue;
             }
             let reason = task.queue_timeout_reason(now);
@@ -664,7 +616,7 @@ mod tests {
     use crate::schema::TaskSubmissionRequest;
     use chrono::TimeDelta;
 
-    /// Minimal scoped temp directory — sled needs a real path and the crate has
+    /// Minimal scoped temp directory — redb needs a real path and the crate has
     /// no dev-dependency on `tempfile`.
     struct TempDirGuard(std::path::PathBuf);
 

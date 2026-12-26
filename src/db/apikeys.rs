@@ -1,27 +1,22 @@
 use anyhow::Result;
 use chrono::Utc;
-use sled::Db;
 
-use crate::{error::AppError, models::ClientApiKey};
+use crate::{
+    db::{Tree, open_trees},
+    error::AppError,
+    models::ClientApiKey,
+};
 
 pub struct ApiKeysStorage {
-    _db: Db,
-    active: sled::Tree,
-    archived: sled::Tree,
+    active: Tree,
+    archived: Tree,
 }
 
 impl ApiKeysStorage {
     /// Open or create a new task storage in the given path
     pub fn open(path: &str) -> Result<Self> {
-        let db = crate::db::open_sled(path)?;
-        let active = db.open_tree("api_keys_active")?;
-        let archived = db.open_tree("api_keys_archived")?;
-
-        Ok(Self {
-            _db: db,
-            active,
-            archived,
-        })
+        let [active, archived] = open_trees(path, ["api_keys_active", "api_keys_archived"])?;
+        Ok(Self { active, archived })
     }
 
     /// Get an active key by id

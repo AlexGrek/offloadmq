@@ -703,7 +703,7 @@ mod tests {
         assert!(TaskPriority::High < TaskPriority::Critical);
     }
 
-    /// Records written to Sled before the field existed must still decode.
+    /// Records written before the field existed must still decode.
     #[test]
     fn stored_request_without_priority_decodes_as_regular() {
         #[derive(Serialize)]

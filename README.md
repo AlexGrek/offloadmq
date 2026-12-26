@@ -55,7 +55,7 @@ curl -X POST http://localhost:3069/api/task/submit \
 
 ## 🏗️ Architecture
 
-- **🖥️ Server** — Rust/Axum HTTP server with a persistent Sled DB and in-memory urgent queue
+- **🖥️ Server** — Rust/Axum HTTP server with a persistent redb database and in-memory urgent queue
 - **⚙️ Agent** — Python worker that registers with the server and executes tasks
 - **🎨 Frontend** — React management UI (served at `/ui` when deployed)
 
@@ -185,7 +185,7 @@ Key `values.yaml` options (override with `--set` or a custom values file):
 | `frontend.enabled`          | `true`                                      | Deploy management UI sidecar |
 | `frontend.image.repository` | `grekodocker/offloadmq-management-frontend` | Frontend image               |
 | `frontend.image.tag`        | `latest`                                    | Frontend image tag           |
-| `persistence.size`          | `1Gi`                                       | PVC size for Sled DB         |
+| `persistence.size`          | `1Gi`                                       | PVC size for the database    |
 
 🔐 Secrets (managed via `.secrets.yaml`, not `values.yaml`):
 

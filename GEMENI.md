@@ -162,7 +162,7 @@ Attributes are semicolon-separated strings inside brackets. Examples:
 1. Agents register (`POST /agent/register`) with capabilities that may include extended attributes in brackets
 2. Clients submit tasks with base capability only (no brackets)
 3. Scheduler strips extended attributes and matches tasks to agents by base capability, tier, and capacity
-4. Urgent tasks use in-memory store with 60s TTL; regular tasks persist to Sled DB
+4. Urgent tasks use in-memory store with 60s TTL; regular tasks persist to the redb database
 
 ### Task Scheduling Logic
 
@@ -170,7 +170,7 @@ Attributes are semicolon-separated strings inside brackets. Examples:
 
 | Aspect               | Urgent                                                    | Non-Urgent                                                                                  |
 | -------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| **Storage**          | In-memory IndexMap ([src/mq/urgent.rs](src/mq/urgent.rs)) | Sled persistent DB ([src/db/persistent_task_storage.rs](src/db/persistent_task_storage.rs)) |
+| **Storage**          | In-memory IndexMap ([src/mq/urgent.rs](src/mq/urgent.rs)) | redb persistent DB ([src/db/persistent_task_storage.rs](src/db/persistent_task_storage.rs)) |
 | **TTL**              | 60 seconds (auto-expires)                                 | No TTL (archived after 7 days)                                                              |
 | **Client Blocking**  | Yes - `/submit_blocking` waits for result                 | No - `/submit` returns immediately with task ID                                             |
 | **Tier Filtering**   | None (FIFO)                                               | Higher-tier agents get priority                                                             |
@@ -186,7 +186,7 @@ Attributes are semicolon-separated strings inside brackets. Examples:
 
 **Non-Urgent Tasks** ([src/api/client/mod.rs](src/api/client/mod.rs) lines 46-77):
 1. Client calls `POST /api/task/submit`
-2. Task persisted to Sled DB `tasks_unassigned` tree
+2. Task persisted to the `tasks_unassigned` table
 3. Returns immediately with task ID and "pending" status
 
 #### Agent Polling & Assignment
@@ -223,8 +223,8 @@ For urgent tasks, resolution triggers the watch channel to unblock the waiting c
 
 ### Storage Layer
 
-- **Sled DB** ([src/db/](src/db/)) - Embedded key-value store for persistent data
-- Agent storage: [src/db/agent.rs](src/db/agent.rs) (Sled-backed; online if last contact within 120s)
+- **redb** ([src/db/](src/db/)) - Embedded key-value store for persistent data
+- Agent storage: [src/db/agent.rs](src/db/agent.rs) (redb-backed; online if last contact within 120s)
 - Task storage: [src/db/persistent_task_storage.rs](src/db/persistent_task_storage.rs)
 - Urgent queue: [src/mq/urgent.rs](src/mq/urgent.rs)
 - Bucket metadata: [src/db/bucket_storage.rs](src/db/bucket_storage.rs)
@@ -242,9 +242,9 @@ Clients can create temporary buckets to stage files alongside task submissions.
 - SHA-256 digest is computed at upload time and stored in bucket metadata
 
 **Bucket metadata** (`BucketMeta` / `FileMeta` in [src/db/bucket_storage.rs](src/db/bucket_storage.rs)):
-- Stored in a separate Sled DB under `{DATABASE_ROOT_PATH}/buckets/`
+- Stored in a separate database under `{DATABASE_ROOT_PATH}/redb/buckets/`
 - Each bucket is scoped to one client API key (ownership enforced on every request)
-- Two Sled trees: `buckets` (uid → BucketMeta) and `owner_idx` (api_key|uid → uid)
+- Two tables: `buckets` (uid → BucketMeta) and `owner_idx` (api_key|uid → uid)
 
 **File storage backend** ([src/storage/mod.rs](src/storage/mod.rs)):
 - Configured via `STORAGE_BACKEND` env var: `local` (default), `webdav`, or `s3`
@@ -253,7 +253,7 @@ Clients can create temporary buckets to stage files alongside task submissions.
 
 **Cleanup worker** (spawned in [src/main.rs](src/main.rs)):
 - Runs on startup and every 3 hours
-- Deletes files from the storage backend, then removes bucket metadata from Sled
+- Deletes files from the storage backend, then removes bucket metadata from the database
 
 ### Core Types
 
@@ -266,7 +266,7 @@ Clients can create temporary buckets to stage files alongside task submissions.
 
 Server reads from `.env` file:
 - `SERVER_ADDRESS` - Host:port binding (default: 0.0.0.0:3069)
-- `DATABASE_ROOT_PATH` - Sled database location
+- `DATABASE_ROOT_PATH` - Database location
 - `JWT_SECRET` - Secret for agent JWT tokens
 - `AGENT_API_KEYS` - Comma-separated agent registration keys
 - `CLIENT_API_KEYS` - Comma-separated client API keys
@@ -294,7 +294,7 @@ These are the hardcoded keys used for local development and testing. Use them di
 
 ## Tech Stack
 
-- **Backend**: Rust with Axum 0.8, Tokio, Sled, jsonwebtoken
+- **Backend**: Rust with Axum 0.8, Tokio, redb, jsonwebtoken
 - **Agent**: Python 3 uv workspace (`agent_v2/`) — Ollama, ComfyUI, ONNX, shell/docker executors; WebSocket push
 - **Frontend**: React 19 with Vite, framer-motion, lucide-react
 - **Deployment**: Docker multi-stage build, Kubernetes via Helm

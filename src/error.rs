@@ -9,7 +9,7 @@ use thiserror::Error;
 #[derive(Error, Debug)]
 pub enum AppError {
     #[error("Database error: {0}")]
-    Database(#[from] sled::Error),
+    Database(#[from] redb::Error),
 
     #[error("Internal error: {0}")]
     Internal(#[from] anyhow::Error),
@@ -288,7 +288,7 @@ mod tests {
             "authentication_error"
         );
         assert_eq!(
-            AppError::Database(sled::Error::Unsupported("test".to_string())).error_type(),
+            AppError::Database(redb::Error::RepairAborted).error_type(),
             "database_error"
         );
         assert_eq!(
@@ -302,13 +302,13 @@ mod tests {
     fn test_should_log() {
         assert!(!AppError::authentication("test").should_log());
         assert!(!AppError::not_found("test").should_log());
-        assert!(AppError::Database(sled::Error::Unsupported("test".to_string())).should_log());
+        assert!(AppError::Database(redb::Error::RepairAborted).should_log());
         assert!(AppError::Internal(anyhow::anyhow!("test")).should_log());
     }
 
     #[test]
     fn test_conversions() {
-        let db_error = sled::Error::Unsupported("test".to_string());
+        let db_error = redb::Error::RepairAborted;
         let app_error: AppError = db_error.into();
         assert!(matches!(app_error, AppError::Database(_)));
 

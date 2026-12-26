@@ -46,7 +46,7 @@ impl RegularTaskStore {
     /// queue and picked up by the dispatch backstop.
     ///
     /// **Additive only:** it never removes in-memory entries, so a task submitted
-    /// concurrently (added to Sled before memory) can't be dropped by a stale
+    /// concurrently (added to the DB before memory) can't be dropped by a stale
     /// snapshot. A truly-assigned task is already gone from the unassigned tree,
     /// so it is never resurrected here. Returns the number of tasks newly added.
     pub async fn reconcile_unassigned_from_persistent(
@@ -91,9 +91,9 @@ impl RegularTaskStore {
     }
 
     /// Update the scheduling priority of a still-unassigned regular task in both
-    /// persistent Sled storage and the in-memory queue while preserving `created_at`.
+    /// persistent storage and the in-memory queue while preserving `created_at`.
     ///
-    /// Holds the in-memory write lock across the synchronous transactional Sled
+    /// Holds the in-memory write lock across the synchronous transactional DB
     /// update so `assign_task` / `remove_task` / `reconcile_unassigned_from_persistent`
     /// cannot observe divergent priorities or resurrect a task whose persistent
     /// record was concurrently claimed.
@@ -102,7 +102,7 @@ impl RegularTaskStore {
     /// - `Ok(Some(previous_priority))` when the unassigned task was updated
     /// - `Ok(None)` when no unassigned regular task with `task_id` exists
     /// - `Err(AppError::NotFound)` when `!skip_owner` and `api_key` does not own it
-    /// - `Err(AppError::Conflict)` if a concurrent claim/cancel removed it from Sled mid-flight
+    /// - `Err(AppError::Conflict)` if a concurrent claim/cancel removed it from the DB mid-flight
     pub async fn update_priority(
         &self,
         task_id: &TaskId,
@@ -132,7 +132,7 @@ impl RegularTaskStore {
             };
         }
 
-        // Fallback if a task exists in Sled `tasks_unassigned` before being loaded into memory.
+        // Fallback if a task exists in the DB `tasks_unassigned` before being loaded into memory.
         if let Some(mut disk_task) = task_storage.get_unassigned(task_id)? {
             if !skip_owner && disk_task.data.api_key != api_key {
                 return Err(AppError::NotFound(task_id.to_string()));
@@ -158,7 +158,7 @@ impl RegularTaskStore {
     /// task always wins, so a priority level that is drained slower than it
     /// fills can never starve its earliest entries. Insertion order of the
     /// underlying `IndexMap` is deliberately *not* used as the ordering key —
-    /// tasks reloaded from Sled on startup or re-added by the reconcile sweep
+    /// tasks reloaded from the DB on startup or re-added by the reconcile sweep
     /// arrive in key order, not creation order.
     pub async fn find_with_capabilities_for_tier(
         &self,
@@ -301,7 +301,7 @@ mod tests {
     use crate::schema::{SystemInfo, TaskPriority, TaskSubmissionRequest};
     use chrono::TimeDelta;
 
-    /// A sled-backed `AgentStorage` in a throwaway temp dir holding one online
+    /// A disk-backed `AgentStorage` in a throwaway temp dir holding one online
     /// tier-0 agent for `cap` — enough for the tier filter to pass.
     fn agent_storage_with_online_agent(cap: &str) -> (AgentStorage, tempdir::TempDirGuard) {
         let guard = tempdir::TempDirGuard::new();
@@ -434,7 +434,7 @@ mod tests {
         }
     }
 
-    /// Minimal scoped temp directory — sled needs a real path and the crate has
+    /// Minimal scoped temp directory — redb needs a real path and the crate has
     /// no dev-dependency on `tempfile`.
     mod tempdir {
         use std::path::PathBuf;

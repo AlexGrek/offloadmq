@@ -2,6 +2,8 @@ use chrono::{DateTime, Utc};
 use rmp_serde::{from_slice, to_vec_named};
 use serde::{Deserialize, Serialize};
 
+use crate::db::{Tree, open_trees};
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct FileMeta {
     pub uid: String,
@@ -32,23 +34,16 @@ pub struct BucketMeta {
 }
 
 pub struct BucketStorage {
-    _db: sled::Db,
     /// key: bucket_uid  →  value: msgpack(BucketMeta)
-    buckets: sled::Tree,
+    buckets: Tree,
     /// key: "{api_key}|{bucket_uid}"  →  value: bucket_uid bytes  (owner index)
-    owner_idx: sled::Tree,
+    owner_idx: Tree,
 }
 
 impl BucketStorage {
     pub fn open(path: &str) -> anyhow::Result<Self> {
-        let db = crate::db::open_sled(path)?;
-        let buckets = db.open_tree("buckets")?;
-        let owner_idx = db.open_tree("owner_idx")?;
-        Ok(Self {
-            _db: db,
-            buckets,
-            owner_idx,
-        })
+        let [buckets, owner_idx] = open_trees(path, ["buckets", "owner_idx"])?;
+        Ok(Self { buckets, owner_idx })
     }
 
     // ── bucket CRUD ──────────────────────────────────────────────────────────
@@ -71,7 +66,6 @@ impl BucketStorage {
         self.save_bucket(&meta).await?;
         let idx_key = format!("{}|{}", api_key, uid);
         self.owner_idx.insert(idx_key.as_bytes(), uid.as_bytes())?;
-        self.owner_idx.flush_async().await?;
         Ok(meta)
     }
 
@@ -85,7 +79,6 @@ impl BucketStorage {
     pub async fn save_bucket(&self, meta: &BucketMeta) -> anyhow::Result<()> {
         let data = to_vec_named(meta)?;
         self.buckets.insert(meta.uid.as_bytes(), data)?;
-        self.buckets.flush_async().await?;
         Ok(())
     }
 
@@ -93,8 +86,6 @@ impl BucketStorage {
         self.buckets.remove(bucket_uid.as_bytes())?;
         let idx_key = format!("{}|{}", api_key, bucket_uid);
         self.owner_idx.remove(idx_key.as_bytes())?;
-        self.buckets.flush_async().await?;
-        self.owner_idx.flush_async().await?;
         Ok(())
     }
 
@@ -113,16 +104,16 @@ impl BucketStorage {
 
     pub fn count_buckets_for_key(&self, api_key: &str) -> usize {
         let prefix = format!("{}|", api_key);
-        self.owner_idx.scan_prefix(prefix.as_bytes()).count()
+        self.owner_idx.scan_prefix(&prefix).count()
     }
 
     pub fn list_buckets_for_key(&self, api_key: &str) -> Vec<BucketMeta> {
         let prefix = format!("{}|", api_key);
         self.owner_idx
-            .scan_prefix(prefix.as_bytes())
+            .scan_prefix(&prefix)
             .filter_map(|item| {
                 let (_, v) = item.ok()?;
-                let uid = String::from_utf8(v.to_vec()).ok()?;
+                let uid = String::from_utf8(v).ok()?;
                 self.get_bucket(&uid).ok().flatten()
             })
             .collect()

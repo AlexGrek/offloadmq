@@ -35,7 +35,7 @@ Tasks flow through a client-server-agent pipeline:
 |---------|-------------|
 | **Capability** | A string like `"llm.mistral"`, `"llm.hf.co/org/model"`, or `"vision[gpu;cuda12.1]"` identifying what a task requires or an agent provides. May contain `/` for namespaced model names (e.g. HuggingFace-style `hf.co/org/model`). Agents can register with extended attributes in brackets; clients submit tasks with base capability only. **When used as a URL path segment, capabilities must be percent-encoded** — slashes become `%2F`, colons `%3A`. |
 | **Task ID** | Composed of capability (queue) and a time-sortable unique ID: `TaskId { cap: "llm.mistral", id: "01ARZ3NDE..." }` |
-| **Urgent** | Tasks with `urgent: true` are stored in-memory with 60s TTL and return immediate blocking (for `/submit_blocking`). Regular tasks persist to Sled DB with 24h+ lifetime. |
+| **Urgent** | Tasks with `urgent: true` are stored in-memory with 60s TTL and return immediate blocking (for `/submit_blocking`). Regular tasks persist to the database with 24h+ lifetime. |
 | **Tier** | Agent performance tier (0-255). Higher-tier agents get priority for non-urgent tasks. Lower-tier agents still receive tasks when no higher-tier agents are online. |
 | **Input Buckets** (`file_bucket`) | Optional list of storage bucket UIDs where the agent can download input files. Agents learn these UIDs from the task data; the unguessable UUIDs act as capability tokens. |
 | **Output Bucket** (`output_bucket`) | Optional single bucket UID where the agent should upload output files (e.g., generated images). The client creates this bucket before submitting the task and downloads results from it afterwards via `GET /api/storage/bucket/{uid}/file/{file_uid}`. |
@@ -172,7 +172,7 @@ Regular task response:
 **Notes**
 
 - Urgent tasks wait for an agent for up to `maxWaitSecs` (default 60 s), then auto-expire
-- Regular tasks persist in Sled DB indefinitely unless `maxWaitSecs` or `timeoutSecs` is set
+- Regular tasks persist in the database indefinitely unless `maxWaitSecs` or `timeoutSecs` is set
 - `timeoutSecs` is a wall-clock deadline from creation; it includes wait time, not just execution time
 - File buckets can only be used if they exist and are owned by your API key
 - Servers validate bucket ownership on submission
@@ -642,7 +642,7 @@ Update the scheduling [priority](#task-priority) (`0`..`3`) of an **unassigned n
 **Notes**
 
 - **Ownership enforced:** Only the client API key that submitted the task can change its priority (unless `X-MGMT-API-KEY` is supplied, or the management endpoint [`POST /management/tasks/priority/{cap}/{id}`](management-api.md#set-task-priority) is used).
-- **FIFO preserved within priority:** Changing `priority` updates the task atomically in persistent Sled storage and in memory while keeping its original `createdAt` timestamp untouched, so the task takes its natural FIFO position relative to peers of the same priority.
+- **FIFO preserved within priority:** Changing `priority` updates the task atomically in persistent storage and in memory while keeping its original `createdAt` timestamp untouched, so the task takes its natural FIFO position relative to peers of the same priority.
 - **Immediate dispatch:** After updating priority, the server immediately triggers capability dispatch so any connected eligible agent with free capacity can receive the reprioritized task right away.
 - **Idempotent:** Setting `priority` to its current value succeeds (`200 OK`) with `priority == previousPriority`.
 

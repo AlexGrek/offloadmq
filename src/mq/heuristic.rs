@@ -6,7 +6,7 @@
 //! - File bucket usage and file dependencies
 //! - Timestamp and time-sortable composite key for queries
 //!
-//! Data is persisted forever in Sled for historical analysis.
+//! Data is persisted forever in the database for historical analysis.
 //! Key format: "capability|runner_id|record_id" enables efficient queries by capability and runner.
 
 use chrono::{DateTime, Utc};

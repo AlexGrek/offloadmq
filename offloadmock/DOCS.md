@@ -6,7 +6,7 @@ the Rust schema definitions ([`src/schema.rs`](../src/schema.rs),
 [`src/models.rs`](../src/models.rs), [`src/error.rs`](../src/error.rs)) **exactly**
 — same JSON field names, casing, optionality, defaults, status codes and error
 envelopes — so clients and agents can be developed and tested without running the
-real Rust service, Sled DB, or any real compute.
+real Rust service, database, or any real compute.
 
 - **Source:** [`offloadmock/`](.) (this directory)
 - **Mirrors route tree:** [`src/main.rs`](../src/main.rs)
@@ -168,7 +168,7 @@ HS256, valid one week; `expiresIn` is the **absolute** expiry unix timestamp
   the task into the queue; only the `/testing/*` surface injects pollable
   tasks. (This keeps the empty-state contract for non-testing clients.)
 - **Persist anything.** All state (agents, keys, buckets, files) is in memory and
-  lost on restart. No Sled DB, no filesystem/S3/WebDAV storage backends.
+  lost on restart. No database, no filesystem/S3/WebDAV storage backends.
 - **Block on urgent tasks.** `submit_blocking` does not wait for a result
   (nothing executes) — see the task-endpoint behaviour below.
 - **Heuristics / service logs.** Those endpoints exist and return well-formed

@@ -2,7 +2,7 @@
 
 OffloadMQ accepts free-form runtime log entries from authenticated agents and
 exposes them through the management API for inspection. Records are stored in a
-dedicated Sled tree (`agent_logs`) and pruned automatically after 14 days.
+dedicated database table (`agent_logs`) and pruned automatically after 14 days.
 
 ## Severity levels
 
@@ -18,7 +18,7 @@ The strings are case-insensitive on submission but always returned uppercase.
 
 ## Storage layout
 
-- Sled tree: `agent_logs`
+- database table: `agent_logs`
 - Key format: `{severity_prefix}|{agent_id}|{record_id}`
   - `severity_prefix` is a fixed 2-byte tag: `00` (CRITICAL), `10` (ERROR), `20` (INFO).
   - `record_id` is a time-sortable ULID issued by the server on ingest.

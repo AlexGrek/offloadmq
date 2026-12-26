@@ -1,4 +1,5 @@
 use crate::{
+    db::{DbResult, Tree, open_trees},
     error::AppError,
     models::{Agent, CommunicationMethod},
 };
@@ -8,16 +9,15 @@ use rmp_serde::{from_slice, to_vec_named};
 use uuid::Uuid;
 
 pub struct AgentStorage {
-    pub db: sled::Db,
+    pub db: Tree,
     /// Agent uid -> capability-details JSON (opaque, see docs/capability-details.md).
     /// Kept off the `Agent` record, which is rewritten on every heartbeat.
-    details: sled::Tree,
+    details: Tree,
 }
 
 impl AgentStorage {
-    pub fn new(path: &str) -> sled::Result<Self> {
-        let db = crate::db::open_sled(path)?;
-        let details = db.open_tree("capability_details")?;
+    pub fn new(path: &str) -> DbResult<Self> {
+        let [db, details] = open_trees(path, ["agents", "capability_details"])?;
         Ok(Self { db, details })
     }
 
@@ -29,7 +29,6 @@ impl AgentStorage {
         let bytes = serde_json::to_vec(details)
             .map_err(|e| anyhow::anyhow!("serialize capability details: {e}"))?;
         self.details.insert(id.as_bytes(), bytes)?;
-        self.details.flush_async().await?;
         Ok(())
     }
 
@@ -42,7 +41,7 @@ impl AgentStorage {
         loop {
             let uid = Uuid::new_v4().to_string();
 
-            if !self.db.contains_key(uid.as_bytes()).unwrap_or(false) {
+            if self.get_agent(&uid).is_none() {
                 return uid;
             }
 
@@ -50,7 +49,7 @@ impl AgentStorage {
         }
     }
 
-    pub async fn create_agent(&self, agent: &mut Agent) -> sled::Result<()> {
+    pub async fn create_agent(&self, agent: &mut Agent) -> DbResult<()> {
         if agent.uid.is_empty() || self.get_agent(&agent.uid).is_some() {
             agent.uid = self.generate_unique_uid();
             agent.uid_short = agent.uid.chars().take(8).collect();
@@ -58,14 +57,13 @@ impl AgentStorage {
 
         let id = agent.uid.clone();
         let data = to_vec_named(&agent).map_err(|e| {
-            sled::Error::Io(std::io::Error::new(
+            redb::Error::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 format!("Serialization error: {}", e),
             ))
         })?;
 
         self.db.insert(id.as_bytes(), data)?;
-        self.db.flush_async().await?;
 
         info!(
             "Created agent {} ({})",
@@ -84,38 +82,40 @@ impl AgentStorage {
         &self,
         mut agent: Agent,
         method: CommunicationMethod,
-    ) -> Result<Agent, sled::Error> {
+    ) -> DbResult<Agent> {
         agent.last_contact = Some(Utc::now());
         agent.last_comm_method = method;
-        self.update_agent(agent.clone()).await.map(|()| agent)
+        // Written on every agent call; a stamp lost in a crash is renewed on reconnect.
+        let data = self.encode_existing(&agent)?;
+        self.db.insert_relaxed(agent.uid.as_bytes(), data)?;
+        Ok(agent)
     }
 
-    pub async fn update_agent(&self, agent: Agent) -> sled::Result<()> {
-        let id = agent.uid.clone();
+    pub async fn update_agent(&self, agent: Agent) -> DbResult<()> {
+        let data = self.encode_existing(&agent)?;
+        self.db.insert(agent.uid.as_bytes(), data)
+    }
 
-        if self.get_agent(&id).is_none() {
-            return Err(sled::Error::Io(std::io::Error::new(
+    /// Serialize `agent`, failing if it is not registered (e.g. deleted meanwhile).
+    fn encode_existing(&self, agent: &Agent) -> DbResult<Vec<u8>> {
+        if self.get_agent(&agent.uid).is_none() {
+            return Err(redb::Error::Io(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
-                format!("Agent {} not found", id),
+                format!("Agent {} not found", agent.uid),
             )));
         }
 
-        let data = to_vec_named(&agent).map_err(|e| {
-            sled::Error::Io(std::io::Error::new(
+        to_vec_named(agent).map_err(|e| {
+            redb::Error::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 format!("Serialization error: {}", e),
             ))
-        })?;
-
-        self.db.insert(id.as_bytes(), data)?;
-        self.db.flush_async().await?;
-        Ok(())
+        })
     }
 
-    pub async fn delete_agent(&self, id: &str) -> sled::Result<()> {
+    pub async fn delete_agent(&self, id: &str) -> DbResult<()> {
         self.db.remove(id.as_bytes())?;
         self.details.remove(id.as_bytes())?;
-        self.db.flush_async().await?;
         Ok(())
     }
 
@@ -162,7 +162,7 @@ impl AgentStorage {
         }
     }
 
-    pub async fn cleanup_stale_agents(&self, ttl_days: u32) -> Result<usize, sled::Error> {
+    pub async fn cleanup_stale_agents(&self, ttl_days: u32) -> DbResult<usize> {
         let mut deleted = 0usize;
         let now = Utc::now();
         let ttl_secs = ttl_days as i64 * 24 * 60 * 60;

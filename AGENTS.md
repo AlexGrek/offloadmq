@@ -99,7 +99,7 @@ Use these supplied test values directly; **do not grep `.env` for them**.
 
 ## MQ architecture and contracts
 
-The MQ server uses Rust/Axum, Tokio, Sled, and OpenDAL. Start with
+The MQ server uses Rust/Axum, Tokio, redb, and OpenDAL. Start with
 [src/main.rs](src/main.rs) (routes), [src/models.rs](src/models.rs) (models),
 [src/schema.rs](src/schema.rs) (DTOs), and [src/middleware/](src/middleware/) (auth).
 
@@ -119,7 +119,7 @@ The MQ server uses Rust/Axum, Tokio, Sled, and OpenDAL. Start with
   `base_capability()` / `capability_attrs()` in [src/utils.rs](src/utils.rs).
   Base and extended listings have separate endpoints; consult the API docs.
 - Urgent tasks (`submit_blocking`) live in memory with a 60-second TTL and notify
-  waiting clients through watch channels. Regular tasks (`submit`) persist in Sled.
+  waiting clients through watch channels. Regular tasks (`submit`) persist in redb.
   Agent communication primarily uses WebSocket push; HTTP polling is deprecated.
 - Preserve urgent-first selection and regular-task tier priority. Within the
   eligible regular pool, select the oldest task (`createdAt`, task ID tie-break).

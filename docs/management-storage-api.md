@@ -165,6 +165,6 @@ Deletes every bucket across all client API keys. This is a destructive, irrevers
 ## Notes
 
 - **Storage backend agnostic** — all delete operations go through the configured OpenDAL backend (`local`, `webdav`, or `s3`).
-- **Both layers cleaned up** — every delete removes files from the storage backend *and* the bucket metadata (both `buckets` and `owner_idx` trees in Sled).
+- **Both layers cleaned up** — every delete removes files from the storage backend *and* the bucket metadata (both `buckets` and `owner_idx` database tables).
 - **TTL-based cleanup still runs** — the background worker that purges expired buckets every 3 hours is unaffected by these endpoints.
 - **No ownership check** — unlike the client-facing storage API, management endpoints bypass API key ownership checks and can operate on any bucket.

@@ -1,9 +1,12 @@
 use anyhow::Result;
 use chrono::{Duration, Utc};
-use sled::Db;
+use redb::WriteTransaction;
 use std::collections::HashMap;
 
-use crate::mq::heuristic::HeuristicRecord;
+use crate::{
+    db::{Tree, open_trees},
+    mq::heuristic::HeuristicRecord,
+};
 
 /// Execution statistics for a specific (runner, capability) pair
 pub struct RunnerCapStats {
@@ -24,7 +27,7 @@ pub struct RunnerCapStats {
 
 /// Persistent storage for heuristic data (non-urgent tasks only)
 ///
-/// Maintains three Sled trees for efficient querying:
+/// Maintains three trees for efficient querying:
 /// 1. `heuristics_by_cap` — key: "capability|runner_id|record_id"
 ///    Fast for: finding all tasks for a capability, or capability+runner
 /// 2. `heuristics_by_runner` — key: "runner_id|capability|record_id"
@@ -38,22 +41,28 @@ pub struct RunnerCapStats {
 /// All trees store identical data (the full HeuristicRecord); the key difference
 /// is the order of components for efficient prefix-based range queries.
 pub struct HeuristicStorage {
-    _db: Db,
-    heuristics_by_cap: sled::Tree,
-    heuristics_by_runner: sled::Tree,
-    heuristics_by_machine: sled::Tree,
+    heuristics_by_cap: Tree,
+    heuristics_by_runner: Tree,
+    heuristics_by_machine: Tree,
 }
 
 impl HeuristicStorage {
     /// Open or create heuristic storage at the given path
     pub fn open(path: &str) -> Result<Self> {
-        let db = crate::db::open_sled(path)?;
-        let heuristics_by_cap = db.open_tree("heuristics_by_cap")?;
-        let heuristics_by_runner = db.open_tree("heuristics_by_runner")?;
-        let heuristics_by_machine = db.open_tree("heuristics_by_machine")?;
+        let [
+            heuristics_by_cap,
+            heuristics_by_runner,
+            heuristics_by_machine,
+        ] = open_trees(
+            path,
+            [
+                "heuristics_by_cap",
+                "heuristics_by_runner",
+                "heuristics_by_machine",
+            ],
+        )?;
 
         Ok(Self {
-            _db: db,
             heuristics_by_cap,
             heuristics_by_runner,
             heuristics_by_machine,
@@ -65,26 +74,28 @@ impl HeuristicStorage {
     /// the agent reports a machine_id.
     pub fn log_task_completion(&self, record: &HeuristicRecord) -> Result<()> {
         let bytes = rmp_serde::to_vec_named(record)?;
+        let tx = self.heuristics_by_cap.begin_write()?;
 
         // Write to capability index: "capability|runner_id|record_id"
         let cap_key = record.make_key();
-        self.heuristics_by_cap
-            .insert(cap_key.as_bytes(), bytes.clone())?;
+        tx.open_table(self.heuristics_by_cap.table())?
+            .insert(cap_key.as_bytes(), bytes.as_slice())?;
 
         // Write to runner index: "runner_id|capability|record_id"
         let runner_key = format!(
             "{}|{}|{}",
             record.runner_id, record.capability, record.record_id
         );
-        self.heuristics_by_runner
-            .insert(runner_key.as_bytes(), bytes.clone())?;
+        tx.open_table(self.heuristics_by_runner.table())?
+            .insert(runner_key.as_bytes(), bytes.as_slice())?;
 
         // Write to machine index: "machine_id|capability|record_id" (only if machine_id present)
         if let Some(machine_key) = record.make_machine_key() {
-            self.heuristics_by_machine
-                .insert(machine_key.as_bytes(), bytes)?;
+            tx.open_table(self.heuristics_by_machine.table())?
+                .insert(machine_key.as_bytes(), bytes.as_slice())?;
         }
 
+        tx.commit()?;
         Ok(())
     }
 
@@ -96,7 +107,7 @@ impl HeuristicStorage {
         let mut results = vec![];
         let prefix = format!("{}|", capability);
 
-        for item in self.heuristics_by_cap.scan_prefix(prefix.as_bytes()) {
+        for item in self.heuristics_by_cap.scan_prefix(&prefix) {
             let (_, bytes) = item?;
             let record: HeuristicRecord = rmp_serde::from_slice(&bytes)?;
             results.push(record);
@@ -115,7 +126,7 @@ impl HeuristicStorage {
         let mut results = vec![];
         let prefix = format!("{}|{}|", capability, runner_id);
 
-        for item in self.heuristics_by_cap.scan_prefix(prefix.as_bytes()) {
+        for item in self.heuristics_by_cap.scan_prefix(&prefix) {
             let (_, bytes) = item?;
             let record: HeuristicRecord = rmp_serde::from_slice(&bytes)?;
             results.push(record);
@@ -132,7 +143,7 @@ impl HeuristicStorage {
         let mut results = vec![];
         let prefix = format!("{}|", runner_id);
 
-        for item in self.heuristics_by_runner.scan_prefix(prefix.as_bytes()) {
+        for item in self.heuristics_by_runner.scan_prefix(&prefix) {
             let (_, bytes) = item?;
             let record: HeuristicRecord = rmp_serde::from_slice(&bytes)?;
             results.push(record);
@@ -151,7 +162,7 @@ impl HeuristicStorage {
         let mut results = vec![];
         let prefix = format!("{}|{}|", runner_id, capability);
 
-        for item in self.heuristics_by_runner.scan_prefix(prefix.as_bytes()) {
+        for item in self.heuristics_by_runner.scan_prefix(&prefix) {
             let (_, bytes) = item?;
             let record: HeuristicRecord = rmp_serde::from_slice(&bytes)?;
             results.push(record);
@@ -183,7 +194,7 @@ impl HeuristicStorage {
         let mut results = vec![];
         let prefix = format!("{}|", machine_id);
 
-        for item in self.heuristics_by_machine.scan_prefix(prefix.as_bytes()) {
+        for item in self.heuristics_by_machine.scan_prefix(&prefix) {
             let (_, bytes) = item?;
             let record: HeuristicRecord = rmp_serde::from_slice(&bytes)?;
             results.push(record);
@@ -202,7 +213,7 @@ impl HeuristicStorage {
         let mut results = vec![];
         let prefix = format!("{}|{}|", machine_id, capability);
 
-        for item in self.heuristics_by_machine.scan_prefix(prefix.as_bytes()) {
+        for item in self.heuristics_by_machine.scan_prefix(&prefix) {
             let (_, bytes) = item?;
             let record: HeuristicRecord = rmp_serde::from_slice(&bytes)?;
             results.push(record);
@@ -216,14 +227,18 @@ impl HeuristicStorage {
     /// Delete a heuristic record by its composite keys across all three index trees
     fn delete_record(
         &self,
+        tx: &WriteTransaction,
         cap_key: &str,
         runner_key: &str,
         machine_key: Option<&str>,
     ) -> Result<()> {
-        self.heuristics_by_cap.remove(cap_key.as_bytes())?;
-        self.heuristics_by_runner.remove(runner_key.as_bytes())?;
+        tx.open_table(self.heuristics_by_cap.table())?
+            .remove(cap_key.as_bytes())?;
+        tx.open_table(self.heuristics_by_runner.table())?
+            .remove(runner_key.as_bytes())?;
         if let Some(mk) = machine_key {
-            self.heuristics_by_machine.remove(mk.as_bytes())?;
+            tx.open_table(self.heuristics_by_machine.table())?
+                .remove(mk.as_bytes())?;
         }
         Ok(())
     }
@@ -258,10 +273,12 @@ impl HeuristicStorage {
             }
         }
 
+        let tx = self.heuristics_by_cap.begin_write()?;
         for (cap_key, runner_key, machine_key) in keys_to_delete {
-            self.delete_record(&cap_key, &runner_key, machine_key.as_deref())?;
+            self.delete_record(&tx, &cap_key, &runner_key, machine_key.as_deref())?;
             deleted_by_age += 1;
         }
+        tx.commit()?;
 
         // Delete by limit (runner): for each (runner, capability), keep only the newest max_records
         type RunnerCapEntry = (String, String, Option<String>, HeuristicRecord);
@@ -286,16 +303,19 @@ impl HeuristicStorage {
             ));
         }
 
+        let tx = self.heuristics_by_cap.begin_write()?;
         for (_, mut records) in runner_cap_records {
             if records.len() > max_records_per_runner_cap as usize {
                 records.sort_by(|a, b| a.3.record_id.cmp(&b.3.record_id));
                 let to_delete_count = records.len() - max_records_per_runner_cap as usize;
                 for (cap_key, runner_key, machine_key, _) in records.iter().take(to_delete_count) {
-                    self.delete_record(cap_key, runner_key, machine_key.as_deref())?;
+                    self.delete_record(&tx, cap_key, runner_key, machine_key.as_deref())?;
                     deleted_by_limit += 1;
                 }
             }
         }
+
+        tx.commit()?;
 
         // Delete by limit (machine): for each (machine, capability), keep only the newest max_records
         // This prevents unbounded growth in the machine index when many agents share a machine.
@@ -314,17 +334,16 @@ impl HeuristicStorage {
             }
         }
 
+        let mut excess = vec![];
         for (_, mut records) in machine_cap_records {
             if records.len() > max_records_per_runner_cap as usize {
                 records.sort_by(|a, b| a.1.record_id.cmp(&b.1.record_id));
                 let to_delete_count = records.len() - max_records_per_runner_cap as usize;
-                for (machine_key, _) in records.iter().take(to_delete_count) {
-                    // Only remove from machine index — the cap/runner trees enforce their own limits above
-                    self.heuristics_by_machine.remove(machine_key.as_bytes())?;
-                    deleted_by_limit += 1;
-                }
+                excess.extend(records.into_iter().take(to_delete_count).map(|(k, _)| k));
             }
         }
+        // Only remove from machine index — the cap/runner trees enforce their own limits above
+        deleted_by_limit += self.heuristics_by_machine.remove_all(excess)?;
 
         Ok((deleted_by_age, deleted_by_limit))
     }
@@ -345,7 +364,7 @@ impl HeuristicStorage {
 
     // ========== Pagination ==========
 
-    /// Scan a Sled tree with optional key prefix and cursor-based pagination.
+    /// Scan a tree with optional key prefix and cursor-based pagination.
     ///
     /// - `prefix`: restricts results to keys starting with this string; empty = all keys
     /// - `cursor`: if `Some`, starts scanning strictly *after* this key (exclusive)
@@ -355,7 +374,7 @@ impl HeuristicStorage {
     /// record; pass it as `cursor` on the next call to get the following page.
     fn scan_tree_paginated(
         &self,
-        tree: &sled::Tree,
+        tree: &Tree,
         prefix: &str,
         cursor: Option<&str>,
         limit: usize,
@@ -363,16 +382,16 @@ impl HeuristicStorage {
         use std::ops::Bound;
 
         // Choose the range start bound
-        let start: Bound<Vec<u8>> = match cursor {
-            Some(c) => Bound::Excluded(c.as_bytes().to_vec()),
-            None if !prefix.is_empty() => Bound::Included(prefix.as_bytes().to_vec()),
+        let start: Bound<&[u8]> = match cursor {
+            Some(c) => Bound::Excluded(c.as_bytes()),
+            None if !prefix.is_empty() => Bound::Included(prefix.as_bytes()),
             None => Bound::Unbounded,
         };
 
         let mut pairs: Vec<(String, HeuristicRecord)> = Vec::with_capacity(limit + 1);
         let mut has_more = false;
 
-        for item in tree.range((start, Bound::<Vec<u8>>::Unbounded)) {
+        for item in tree.range(start, Bound::Unbounded) {
             let (key, bytes) = item?;
             let key_str = String::from_utf8_lossy(&key).into_owned();
 

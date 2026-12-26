@@ -1,11 +1,12 @@
-use std::{path::PathBuf, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 use crate::{
     config::StorageConfig,
     db::{
-        agent::AgentStorage, agent_log_storage::AgentLogStorage, apikeys::ApiKeysStorage,
-        bucket_storage::BucketStorage, heuristic_storage::HeuristicStorage,
-        persistent_task_storage::TaskStorage, service_message_storage::ServiceMessageStorage,
+        DbResult, REDB_DIR, agent::AgentStorage, agent_log_storage::AgentLogStorage,
+        apikeys::ApiKeysStorage, bucket_storage::BucketStorage,
+        heuristic_storage::HeuristicStorage, persistent_task_storage::TaskStorage,
+        service_message_storage::ServiceMessageStorage, sled_import,
     },
     models::Agent,
     storage::FileStore,
@@ -26,40 +27,24 @@ pub struct AppStorage {
 
 impl AppStorage {
     pub fn new(base_path: &str, storage_config: &StorageConfig) -> anyhow::Result<Self> {
-        let mut agents_path = PathBuf::from(base_path);
-        agents_path.push("agents");
+        let root = Path::new(base_path);
+        let redb_root = root.join(REDB_DIR);
+        for (name, trees) in [
+            ("client_api_keys", ["api_keys_active", "api_keys_archived"]),
+            ("buckets", ["buckets", "owner_idx"]),
+        ] {
+            sled_import::import(&root.join(name), &redb_root.join(name), &trees)?;
+        }
+        let dir = |name: &str| redb_root.join(name).to_str().unwrap().to_string();
 
-        let mut tasks_path = PathBuf::from(base_path);
-        tasks_path.push("tasks");
-
-        let mut client_keys_path = PathBuf::from(base_path);
-        client_keys_path.push("client_api_keys");
-
-        let mut buckets_path = PathBuf::from(base_path);
-        buckets_path.push("buckets");
-
-        let mut heuristics_path = PathBuf::from(base_path);
-        heuristics_path.push("heuristics");
-
-        let mut service_messages_path = PathBuf::from(base_path);
-        service_messages_path.push("service_messages");
-
-        let mut agent_logs_path = PathBuf::from(base_path);
-        agent_logs_path.push("agent_logs");
-
-        std::fs::create_dir_all(base_path)?;
-
-        let agents = Arc::new(AgentStorage::new(agents_path.to_str().unwrap())?);
-
-        let tasks = Arc::new(TaskStorage::open(tasks_path.to_str().unwrap())?);
-        let client_keys = Arc::new(ApiKeysStorage::open(client_keys_path.to_str().unwrap())?);
-        let buckets = Arc::new(BucketStorage::open(buckets_path.to_str().unwrap())?);
+        let agents = Arc::new(AgentStorage::new(&dir("agents"))?);
+        let tasks = Arc::new(TaskStorage::open(&dir("tasks"))?);
+        let client_keys = Arc::new(ApiKeysStorage::open(&dir("client_api_keys"))?);
+        let buckets = Arc::new(BucketStorage::open(&dir("buckets"))?);
         let file_store = Arc::new(FileStore::new(storage_config)?);
-        let heuristics = Arc::new(HeuristicStorage::open(heuristics_path.to_str().unwrap())?);
-        let service_messages = Arc::new(ServiceMessageStorage::open(
-            service_messages_path.to_str().unwrap(),
-        )?);
-        let agent_logs = Arc::new(AgentLogStorage::open(agent_logs_path.to_str().unwrap())?);
+        let heuristics = Arc::new(HeuristicStorage::open(&dir("heuristics"))?);
+        let service_messages = Arc::new(ServiceMessageStorage::open(&dir("service_messages"))?);
+        let agent_logs = Arc::new(AgentLogStorage::open(&dir("agent_logs"))?);
 
         Ok(Self {
             agents,
@@ -79,7 +64,7 @@ impl AppStorage {
 }
 
 impl AppStorage {
-    pub async fn create_agent(&self, agent: &mut Agent) -> sled::Result<()> {
+    pub async fn create_agent(&self, agent: &mut Agent) -> DbResult<()> {
         self.agents.create_agent(agent).await
     }
 
@@ -87,11 +72,11 @@ impl AppStorage {
         self.agents.get_agent(id)
     }
 
-    pub async fn update_agent(&self, agent: Agent) -> sled::Result<()> {
+    pub async fn update_agent(&self, agent: Agent) -> DbResult<()> {
         self.agents.update_agent(agent).await
     }
 
-    pub async fn delete_agent(&self, id: &str) -> sled::Result<()> {
+    pub async fn delete_agent(&self, id: &str) -> DbResult<()> {
         self.agents.delete_agent(id).await
     }
 }
