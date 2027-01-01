@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ImageJobDetails } from '../../api/images'
-import { modelNameFromCapability, pipelineParamsFromJob } from '../../lib/imggen'
+import { modelNameFromCapability, pipelineParamsFromJob, WORKFLOW_PARAM_FIELDS } from '../../lib/imggen'
 
 type PipelineJobParamsPanelProps = {
   job: ImageJobDetails
@@ -69,6 +69,11 @@ export function PipelineJobParamsPanel({ job }: PipelineJobParamsPanelProps) {
                 : 'workflow default'
             }
           />
+          {WORKFLOW_PARAM_FIELDS.map(f =>
+            p.workflow_params?.[f.key] != null ? (
+              <ParamRow key={f.key} label={f.label} value={String(p.workflow_params[f.key])} />
+            ) : null,
+          )}
           <ParamRow label="Rescale" value={rescaleLine} />
           <ParamRow label="Data preparation" value={dataPrep} />
           {p.video_length != null && (
