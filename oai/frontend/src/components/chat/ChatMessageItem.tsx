@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { Bug, Check, Copy, RefreshCw } from 'lucide-react'
+import { Bug, Check, Copy, Feather, ImagePlus, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isMessagePending, type Message } from '@/lib/chat/messages'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { MarkdownContent } from '../MarkdownContent'
 import { SpeechListenWidget } from '../SpeechListenWidget'
 import { MessageAttachments } from './MessageAttachments'
@@ -16,6 +17,8 @@ export function ChatMessageItem({
   token,
   renderPromptActions,
   onDebug,
+  onUseAsImagePrompt,
+  onSendToStudio,
 }: {
   msg: Message
   showRetry: boolean
@@ -25,6 +28,10 @@ export function ChatMessageItem({
   renderPromptActions?: (msg: Message) => ReactNode
   /** Failed replies: open the raw OffloadMQ task for this message. */
   onDebug?: (cap: string, taskId: string) => void
+  /** Right-click / long-press menu on a finished message: open Image Generation with its text. */
+  onUseAsImagePrompt?: (content: string) => void
+  /** Right-click / long-press menu on a finished message: open Prompt Studio seeded with its text. */
+  onSendToStudio?: (content: string) => void
 }) {
   const [copied, setCopied] = useState(false)
   const pending = isMessagePending(msg)
@@ -38,6 +45,8 @@ export function ChatMessageItem({
     !!msg.offloadTaskId
   const canPromptActions =
     !!renderPromptActions && canCopy && msg.status === 'complete'
+  const canMenu =
+    !!onUseAsImagePrompt && !!onSendToStudio && canCopy && msg.status === 'complete'
 
   function handleCopy() {
     void navigator.clipboard.writeText(msg.content).then(() => {
@@ -45,6 +54,26 @@ export function ChatMessageItem({
       window.setTimeout(() => setCopied(false), 1500)
     })
   }
+
+  const bubble = (
+    <div
+      className={cn(
+        'max-w-[80%] rounded-2xl px-4 py-2.5',
+        msg.role === 'user'
+          ? 'bg-primary text-primary-foreground rounded-br-sm'
+          : msg.status === 'failed'
+            ? 'bg-destructive/10 text-destructive rounded-bl-sm'
+            : 'bg-muted text-foreground rounded-bl-sm',
+      )}
+    >
+      <MarkdownContent
+        tone={msg.role === 'user' ? 'inverted' : 'default'}
+        className={msg.status === 'failed' ? 'text-destructive' : undefined}
+      >
+        {msg.content}
+      </MarkdownContent>
+    </div>
+  )
 
   return (
     <motion.div
@@ -65,24 +94,28 @@ export function ChatMessageItem({
       )}
       {pending ? (
         <ThinkingBubble statusText={msg.statusText} content={msg.content} />
+      ) : canMenu ? (
+        <ContextMenu>
+          <ContextMenuTrigger asChild>{bubble}</ContextMenuTrigger>
+          <ContextMenuContent data-testid="message-context-menu">
+            <ContextMenuItem
+              onSelect={() => onUseAsImagePrompt?.(msg.content)}
+              data-testid="message-menu-use-as-prompt"
+            >
+              <ImagePlus />
+              Use as txt2img prompt
+            </ContextMenuItem>
+            <ContextMenuItem
+              onSelect={() => onSendToStudio?.(msg.content)}
+              data-testid="message-menu-send-to-studio"
+            >
+              <Feather />
+              Send to Prompt Studio
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
       ) : (
-        <div
-          className={cn(
-            'max-w-[80%] rounded-2xl px-4 py-2.5',
-            msg.role === 'user'
-              ? 'bg-primary text-primary-foreground rounded-br-sm'
-              : msg.status === 'failed'
-                ? 'bg-destructive/10 text-destructive rounded-bl-sm'
-                : 'bg-muted text-foreground rounded-bl-sm',
-          )}
-        >
-          <MarkdownContent
-            tone={msg.role === 'user' ? 'inverted' : 'default'}
-            className={msg.status === 'failed' ? 'text-destructive' : undefined}
-          >
-            {msg.content}
-          </MarkdownContent>
-        </div>
+        bubble
       )}
       {(canCopy || canListen || showRetry || canDebug) && (
         <div className="mt-1.5 flex flex-wrap items-center gap-3">

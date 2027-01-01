@@ -28,6 +28,8 @@ export function ChatTranscript({
   emptyState,
   renderPromptActions,
   onDebugMessage,
+  onUseAsImagePrompt,
+  onSendToStudio,
 }: {
   scrollRef: React.RefObject<HTMLDivElement | null>
   contentRef: (el: HTMLDivElement | null) => void
@@ -52,6 +54,9 @@ export function ChatTranscript({
   renderPromptActions?: (msg: Message) => React.ReactNode
   /** Opens the OffloadMQ debug view for a failed reply's task. */
   onDebugMessage?: (cap: string, taskId: string) => void
+  /** Message context menu actions (LLM Chat only). */
+  onUseAsImagePrompt?: (content: string) => void
+  onSendToStudio?: (content: string) => void
 }) {
   return (
     <div
@@ -103,6 +108,8 @@ export function ChatTranscript({
               token={token}
               renderPromptActions={renderPromptActions}
               onDebug={onDebugMessage}
+              onUseAsImagePrompt={onUseAsImagePrompt}
+              onSendToStudio={onSendToStudio}
             />
           ))}
           <div ref={messagesEndRef} className="h-px shrink-0" aria-hidden />

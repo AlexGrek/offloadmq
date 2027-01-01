@@ -27,6 +27,7 @@ import { recordRecentPrompt } from '../../api/prompts'
 import type { ImggenRouteState } from '../../lib/imggen'
 import {
   ANOTHER_ONE_MESSAGE,
+  PROMPT_STUDIO_PATH,
   PROMPT_STUDIO_TEMPLATE_BUCKET,
   extractPrompt,
   composeFirstMessage,
@@ -904,6 +905,16 @@ export function ChatWorkspace({ kind, persona }: { kind: ChatKind; persona?: Per
     [navigate],
   )
 
+  const handleSendToStudio = useCallback(
+    (content: string) => {
+      const examplePrompt = extractPrompt(content)
+      if (!examplePrompt) return
+      const state: PromptStudioRouteState = { examplePrompt }
+      navigate(PROMPT_STUDIO_PATH, { state })
+    },
+    [navigate],
+  )
+
   const renderPromptActions = useCallback(
     (msg: Message) =>
       token ? (
@@ -1138,6 +1149,8 @@ export function ChatWorkspace({ kind, persona }: { kind: ChatKind; persona?: Per
           canRetry={canRetry}
           onRetry={retry}
           renderPromptActions={isStudio ? renderPromptActions : undefined}
+          onUseAsImagePrompt={kind === 'chat' ? content => handleUseAsPrompt(extractPrompt(content)) : undefined}
+          onSendToStudio={kind === 'chat' ? handleSendToStudio : undefined}
           onDebugMessage={(cap, id) => {
             setDebugMessageTask({ cap, id })
             setDebugOpen(true)

@@ -77,7 +77,7 @@ sequenceDiagram
 | `frontend/src/api/debug.ts` | `fetchOffloadPoll` |
 | `frontend/src/components/chat/SystemPromptStudio.tsx` | Empty-thread editor + library; `DEFAULT_PROMPT` |
 | `frontend/src/components/chat/SystemPromptBlock.tsx` | In-thread read-only prompt (markdown, no frame) |
-| `frontend/src/components/chat/ChatMessageItem.tsx` | Transcript row; copy + **Listen** (`SpeechListenWidget`) on assistant messages; renders `MessageAttachments` |
+| `frontend/src/components/chat/ChatMessageItem.tsx` | Transcript row; copy + **Listen** (`SpeechListenWidget`) on assistant messages; renders `MessageAttachments`. LLM Chat (`kind=chat`) only: right-click / long-press a finished bubble → context menu (`ui/context-menu.tsx`) with **Use as txt2img prompt** (`/app/images` via `ImggenRouteState.usePrompt`) and **Send to Prompt Studio** (`PromptStudioRouteState.examplePrompt`); both run `extractPrompt` on the text. Tests: `oai/e2e/tests/chat-message-menu.spec.ts` |
 | `frontend/src/components/chat/MessageAttachments.tsx` | Transcript image thumbnails + document chips |
 | `frontend/src/components/chat/DocumentReferencePicker.tsx` | Modal to reference prior documents |
 | `frontend/src/components/imggen/ImagePickerModal.tsx` | Shared library image picker (chat + imggen) |
@@ -310,6 +310,7 @@ composer-attach-error, composer-vision-warning,
 imggen-image-picker-modal, imggen-picker-file-{id}, imggen-picker-confirm,
 doc-picker-item-{id}, doc-picker-error,
 message-attachments, attachment-image-{id}, attachment-doc-{id},
+message-context-menu, message-menu-use-as-prompt, message-menu-send-to-studio,
 system-prompt-studio, system-prompt-editor, system-prompt-apply,
 system-prompt-pick-{id}, system-prompt-star-{id}, system-prompt-delete-{id},
 tool-debug-open, tool-debug-modal, tool-debug-fetch-poll, tool-debug-poll,
